@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Álbum de la Vida — Logros</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+
+  <div id="auth">
+    <div class="card">
+      <div class="brand">
+        <div class="logo">🏆</div>
+        <div>
+          <h1>Álbum de la Vida</h1>
+          <p>Coleccioná los logros de tu vida</p>
+        </div>
+      </div>
+      <div class="tabs">
+        <button id="tab-login" class="on" type="button">Entrar</button>
+        <button id="tab-reg" type="button">Crear cuenta</button>
+      </div>
+      <div id="form">
+        <label class="fld" id="label-name">
+          Nombre de jugador
+          <input id="displayName" autocomplete="name" placeholder="cómo te verán en el álbum">
+        </label>
+        <label class="fld">
+          Email
+          <input id="email" type="email" autocomplete="email" placeholder="tu@email.com">
+        </label>
+        <label class="fld">
+          Contraseña
+          <input id="password" type="password" autocomplete="current-password" placeholder="••••••••">
+        </label>
+        <button class="btn-primary" id="submit" type="button">Entrar</button>
+        <div class="msg" id="amsg"></div>
+      </div>
+      <p class="note" id="authNote">
+        Tus datos se guardan en Firebase (Auth, Firestore y Storage).
+        Configurá tus credenciales en <code>js/firebase-config.js</code> antes de publicar.
+      </p>
+    </div>
+  </div>
+
+  <div id="main" class="hidden">
+    <div class="top">
+      <div class="logo">🏆</div>
+      <div class="who">
+        <b id="whoName">—</b>
+        <span id="whoTitle">Novato</span>
+      </div>
+      <div class="grow"></div>
+      <div class="lvl">
+        <div class="row">
+          <span id="lvlText">Nivel 1</span>
+          <span id="doneText">0 logros</span>
+        </div>
+        <div class="bar"><i id="lvlBar"></i></div>
+      </div>
+      <button class="icon-btn" type="button" data-action="places" data-tab="prov">🗺️ Lugares</button>
+      <button class="icon-btn" type="button" data-action="today">📍 Hoy</button>
+      <button class="icon-btn ai" type="button" data-action="drawer-open">✨ Entrenador IA</button>
+      <button class="icon-btn" type="button" data-action="logout">Salir</button>
+    </div>
+    <div id="configBanner" class="banner warn hidden">
+      Firebase no está configurado. Completá <code>js/firebase-config.js</code> con tus credenciales.
+    </div>
+    <div id="aiBanner" class="banner hidden">
+      El Entrenador IA requiere un backend/proxy para la API. Podés cargar logros y fotos igual.
+    </div>
+    <div class="catnav" id="catnav"></div>
+    <div class="cathead">
+      <h2 id="catTitle"></h2>
+      <p id="catDesc"></p>
+    </div>
+    <div id="board"></div>
+  </div>
+
+  <div class="overlay hidden" id="overlay">
+    <div class="modal" id="modal"></div>
+  </div>
+
+  <div class="drawer" id="drawer">
+    <div class="dhead">
+      <div class="logo">✨</div>
+      <div>
+        <b>El Entrenador</b>
+        <span>tu coach de logros</span>
+      </div>
+      <button class="x" type="button" data-action="drawer-close">✕</button>
+    </div>
+    <div class="chat" id="chat"></div>
+    <div class="quick">
+      <button type="button" data-quick="¿Qué logro me conviene encarar ahora?">¿Qué hago ahora?</button>
+      <button type="button" data-quick="Tirame 3 ideas locas para subir de nivel este finde">Ideas para el finde</button>
+      <button type="button" data-quick="¿Cómo voy con mi progreso?">¿Cómo voy?</button>
+    </div>
+    <div class="dinput">
+      <input id="chatInput" placeholder="Escribile al entrenador...">
+      <button type="button" data-action="send-chat">➤</button>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
