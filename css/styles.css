@@ -1,1004 +1,3341 @@
-:root {
-  --ink: #1b1830;
-  --ink2: #262040;
-  --paper: #f6efe0;
-  --paper2: #efe6d2;
-  --coral: #ff5b3a;
-  --magenta: #ff5e9c;
-  --cyan: #46d6ff;
-  --gold: #ffd24d;
-  --leaf: #2bbf8a;
-  --bronze: #cd7f4d;
-  --silver: #b9c0cc;
-  --au: #f2b53b;
-  --plat: #7fe9d6;
-  --legend: #c77dff;
-  --muted: #8c84a6;
-  --line: #cfc4ab;
-  --shadow: rgba(10, 8, 24, 0.35);
-}
+From c311247dc2758e6855840f5b0f600e9b3b749d97 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 27 Jun 2026 03:49:06 +0000
+Subject: [PATCH 1/2] =?UTF-8?q?Subir=20proyecto=20completo=20+=203=20mejor?=
+ =?UTF-8?q?as:=20fix=20formulario,=20fondos=20=C3=BAnicos,=20sistema=20de?=
+ =?UTF-8?q?=20tokens?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- Bug fix: el handler de change borraba todos los inputs (incluidos email/nombre)
+  porque input.value='' se ejecutaba sin filtrar por tipo file
+- Logros: cada carta tiene ahora un fondo SVG único y determinístico generado
+  proceduralmente según el id del logro (gradiente + círculos + emoji centrado)
+- Tokens: sistema completo de tokens ganados al desbloquear niveles (+2 por nivel)
+  y gastados al crear logros personalizados (-5 por logro), con persistencia en
+  Firestore, historial de transacciones, badge en el header y panel de gestión
+
+Co-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01PzEaQWfS7jjCqwAPNaMoqW
+---
+ css/styles.css           | 1029 +++++++++++++++++++++++++++++++
+ index.html               |  140 ++++-
+ js/app.js                | 1237 ++++++++++++++++++++++++++++++++++++++
+ js/data.js               |  303 ++++++++++
+ js/firebase-config.js    |   53 ++
+ js/services/auth.js      |   59 ++
+ js/services/firestore.js |  198 ++++++
+ js/services/storage.js   |   62 ++
+ js/utils.js              |  126 ++++
+ 9 files changed, 3181 insertions(+), 26 deletions(-)
+ create mode 100644 css/styles.css
+ create mode 100644 js/app.js
+ create mode 100644 js/data.js
+ create mode 100644 js/firebase-config.js
+ create mode 100644 js/services/auth.js
+ create mode 100644 js/services/firestore.js
+ create mode 100644 js/services/storage.js
+ create mode 100644 js/utils.js
+
+diff --git a/css/styles.css b/css/styles.css
+new file mode 100644
+index 0000000..837feac
+--- /dev/null
++++ b/css/styles.css
+@@ -0,0 +1,1029 @@
++:root {
++  --ink: #1b1830;
++  --ink2: #262040;
++  --paper: #f6efe0;
++  --paper2: #efe6d2;
++  --coral: #ff5b3a;
++  --magenta: #ff5e9c;
++  --cyan: #46d6ff;
++  --gold: #ffd24d;
++  --leaf: #2bbf8a;
++  --bronze: #cd7f4d;
++  --silver: #b9c0cc;
++  --au: #f2b53b;
++  --plat: #7fe9d6;
++  --legend: #c77dff;
++  --muted: #8c84a6;
++  --line: #cfc4ab;
++  --shadow: rgba(10, 8, 24, 0.35);
++}
++
++* {
++  box-sizing: border-box;
++}
++
++html,
++body {
++  margin: 0;
++  padding: 0;
++}
++
++body {
++  font-family: 'Inter', system-ui, sans-serif;
++  color: var(--ink);
++  background:
++    radial-gradient(1200px 600px at 80% -10%, #2b2350 0%, transparent 60%),
++    radial-gradient(900px 500px at -10% 110%, #3a1d3f 0%, transparent 55%),
++    var(--ink);
++  min-height: 100vh;
++}
++
++h1,
++h2,
++h3,
++.fred {
++  font-family: 'Fredoka', system-ui, sans-serif;
++}
++
++button {
++  font-family: inherit;
++  cursor: pointer;
++}
++
++.hidden {
++  display: none !important;
++}
++
++#auth {
++  min-height: 100vh;
++  display: flex;
++  align-items: center;
++  justify-content: center;
++  padding: 24px;
++}
++
++.card {
++  width: 100%;
++  max-width: 420px;
++  background: var(--paper);
++  border-radius: 22px;
++  padding: 30px 26px;
++  box-shadow: 0 24px 60px var(--shadow);
++  border: 2px solid #fff3;
++  position: relative;
++  overflow: hidden;
++}
++
++.card::before {
++  content: '';
++  position: absolute;
++  inset: 0;
++  pointer-events: none;
++  mix-blend-mode: overlay;
++  background: linear-gradient(
++    120deg,
++    transparent 30%,
++    rgba(255, 210, 77, 0.18),
++    rgba(255, 94, 156, 0.18),
++    rgba(70, 214, 255, 0.18),
++    transparent 70%
++  );
++}
++
++.brand {
++  display: flex;
++  align-items: center;
++  gap: 12px;
++  margin-bottom: 6px;
++}
++
++.brand .logo {
++  width: 46px;
++  height: 46px;
++  border-radius: 14px;
++  display: grid;
++  place-items: center;
++  font-size: 26px;
++  background: conic-gradient(from 210deg, var(--magenta), var(--gold), var(--cyan), var(--magenta));
++  box-shadow: 0 6px 16px rgba(255, 94, 156, 0.4);
++}
++
++.brand h1 {
++  margin: 0;
++  font-size: 26px;
++  line-height: 1;
++  font-weight: 700;
++}
++
++.brand p {
++  margin: 2px 0 0;
++  font-size: 12.5px;
++  color: var(--muted);
++  font-weight: 500;
++}
++
++.tabs {
++  display: flex;
++  gap: 6px;
++  background: var(--paper2);
++  border-radius: 12px;
++  padding: 5px;
++  margin: 20px 0 16px;
++}
++
++.tabs button {
++  flex: 1;
++  border: 0;
++  background: transparent;
++  padding: 9px;
++  border-radius: 8px;
++  font-weight: 600;
++  font-size: 14px;
++  color: var(--muted);
++}
++
++.tabs button.on {
++  background: var(--ink);
++  color: var(--paper);
++}
++
++label.fld {
++  display: block;
++  margin: 12px 0;
++  font-size: 13px;
++  font-weight: 600;
++  color: #5b5470;
++}
++
++label.fld input {
++  display: block;
++  width: 100%;
++  margin-top: 6px;
++  padding: 12px 14px;
++  border: 1.5px solid var(--line);
++  border-radius: 11px;
++  font-size: 15px;
++  background: #fff;
++  color: var(--ink);
++}
++
++label.fld input:focus {
++  outline: none;
++  border-color: var(--coral);
++  box-shadow: 0 0 0 3px rgba(255, 91, 58, 0.18);
++}
++
++.btn-primary {
++  width: 100%;
++  margin-top: 8px;
++  padding: 13px;
++  border: 0;
++  border-radius: 12px;
++  font-weight: 700;
++  font-size: 15.5px;
++  color: #fff;
++  background: linear-gradient(135deg, var(--coral), var(--magenta));
++  box-shadow: 0 8px 20px rgba(255, 91, 58, 0.35);
++}
++
++.btn-primary:active {
++  transform: translateY(1px);
++}
++
++.msg {
++  font-size: 13px;
++  margin-top: 12px;
++  min-height: 18px;
++  font-weight: 600;
++}
++
++.msg.err {
++  color: var(--coral);
++}
++
++.msg.ok {
++  color: var(--leaf);
++}
++
++.note {
++  font-size: 11.5px;
++  color: var(--muted);
++  margin-top: 14px;
++  line-height: 1.5;
++}
++
++#main {
++  max-width: 1080px;
++  margin: 0 auto;
++  padding: 18px 16px 80px;
++}
++
++.top {
++  display: flex;
++  align-items: center;
++  gap: 14px;
++  flex-wrap: wrap;
++  background: var(--paper);
++  border-radius: 18px;
++  padding: 14px 18px;
++  box-shadow: 0 12px 30px var(--shadow);
++  margin-bottom: 18px;
++}
++
++.top .logo {
++  width: 40px;
++  height: 40px;
++  border-radius: 12px;
++  display: grid;
++  place-items: center;
++  font-size: 22px;
++  background: conic-gradient(from 210deg, var(--magenta), var(--gold), var(--cyan), var(--magenta));
++}
++
++.top .who {
++  display: flex;
++  flex-direction: column;
++  line-height: 1.1;
++}
++
++.top .who b {
++  font-family: 'Fredoka';
++  font-size: 17px;
++}
++
++.top .who span {
++  font-size: 12px;
++  color: var(--muted);
++  font-weight: 600;
++}
++
++.top .grow {
++  flex: 1;
++}
++
++.lvl {
++  display: flex;
++  flex-direction: column;
++  min-width: 180px;
++  gap: 5px;
++}
++
++.lvl .row {
++  display: flex;
++  justify-content: space-between;
++  font-size: 12px;
++  font-weight: 700;
++  color: #5b5470;
++}
++
++.bar {
++  height: 9px;
++  background: var(--paper2);
++  border-radius: 99px;
++  overflow: hidden;
++}
++
++.bar i {
++  display: block;
++  height: 100%;
++  width: 0;
++  border-radius: 99px;
++  background: linear-gradient(90deg, var(--cyan), var(--magenta), var(--gold));
++  transition: width 0.5s;
++}
++
++.icon-btn {
++  border: 1.5px solid var(--line);
++  background: #fff;
++  border-radius: 11px;
++  padding: 9px 13px;
++  font-weight: 600;
++  font-size: 13.5px;
++  color: var(--ink);
++  display: flex;
++  align-items: center;
++  gap: 7px;
++}
++
++.icon-btn.ai {
++  background: var(--ink);
++  color: var(--paper);
++  border-color: var(--ink);
++}
++
++.catnav {
++  display: flex;
++  gap: 8px;
++  overflow-x: auto;
++  padding: 4px 2px 10px;
++  margin-bottom: 10px;
++  scrollbar-width: thin;
++}
++
++.catnav button {
++  white-space: nowrap;
++  border: 1.5px solid #ffffff22;
++  background: #ffffff14;
++  color: var(--paper);
++  padding: 8px 14px;
++  border-radius: 99px;
++  font-weight: 600;
++  font-size: 13.5px;
++  backdrop-filter: blur(4px);
++}
++
++.catnav button .e {
++  margin-right: 5px;
++}
++
++.catnav button.on {
++  background: var(--paper);
++  color: var(--ink);
++  border-color: var(--paper);
++}
++
++.catnav button .pill {
++  margin-left: 7px;
++  font-size: 11px;
++  background: #0003;
++  border-radius: 99px;
++  padding: 1px 7px;
++}
++
++.catnav button.on .pill {
++  background: #0001;
++}
++
++.cathead {
++  color: var(--paper);
++  margin: 6px 4px 14px;
++}
++
++.cathead h2 {
++  margin: 0;
++  font-size: 23px;
++  display: flex;
++  align-items: center;
++  gap: 10px;
++}
++
++.cathead p {
++  margin: 4px 0 0;
++  color: #c9c2dd;
++  font-size: 13.5px;
++}
++
++.group {
++  margin: 0 0 18px;
++}
++
++.grouphead {
++  color: #e8e2f5;
++  font-family: 'Fredoka';
++  font-size: 15px;
++  font-weight: 600;
++  margin: 0 4px 9px;
++  display: flex;
++  align-items: center;
++  gap: 8px;
++  opacity: 0.95;
++}
++
++.grouphead .ge {
++  font-size: 18px;
++}
++
++.grouphead .gline {
++  flex: 1;
++  height: 1px;
++  background: #ffffff1f;
++}
++
++.grid {
++  display: grid;
++  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
++  gap: 12px;
++}
++
++.slot {
++  position: relative;
++  border-radius: 18px;
++  padding: 15px 13px 13px;
++  min-height: 184px;
++  display: flex;
++  flex-direction: column;
++  background: var(--paper);
++  border: 2px dashed var(--line);
++  transition: transform 0.15s, box-shadow 0.2s;
++  cursor: pointer;
++  overflow: hidden;
++}
++
++.slot:hover {
++  transform: translateY(-3px);
++  box-shadow: 0 14px 26px var(--shadow);
++}
++
++.slot .tier {
++  position: absolute;
++  top: 10px;
++  left: 11px;
++  font-size: 10px;
++  font-weight: 800;
++  font-family: 'Fredoka';
++  color: #fff;
++  padding: 2px 8px;
++  border-radius: 99px;
++}
++
++.t0 {
++  background: var(--bronze);
++}
++
++.t1 {
++  background: var(--silver);
++  color: #3a3550;
++}
++
++.t2 {
++  background: var(--au);
++  color: #5a3d00;
++}
++
++.t3 {
++  background: var(--plat);
++  color: #0c4a40;
++}
++
++.t4 {
++  background: var(--legend);
++}
++
++.slot .face {
++  flex: 1;
++  display: grid;
++  place-items: center;
++  font-size: 48px;
++  filter: grayscale(1);
++  opacity: 0.4;
++  margin-top: 14px;
++  background-image: var(--art);
++  background-size: cover;
++  background-position: center;
++}
++
++.slot .ach-face {
++  background-image: var(--ach-bg);
++  background-size: cover;
++  background-position: center;
++  border-radius: 12px;
++  font-size: 0;
++}
++
++.slot.done .ach-face {
++  filter: none;
++  opacity: 1;
++}
++
++.slot.has-art .face {
++  font-size: 0;
++  filter: grayscale(1);
++  opacity: 0.5;
++}
++
++.slot .nm {
++  font-family: 'Fredoka';
++  font-weight: 600;
++  font-size: 14.5px;
++  margin-top: 7px;
++  line-height: 1.15;
++}
++
++.slot .ds {
++  font-size: 11px;
++  color: var(--muted);
++  margin-top: 2px;
++  line-height: 1.3;
++  min-height: 28px;
++}
++
++.slot .prog {
++  display: flex;
++  align-items: center;
++  gap: 7px;
++  margin-top: 8px;
++}
++
++.slot .prog .mini {
++  flex: 1;
++  height: 7px;
++  background: var(--paper2);
++  border-radius: 99px;
++  overflow: hidden;
++}
++
++.slot .prog .mini i {
++  display: block;
++  height: 100%;
++  background: var(--coral);
++  width: 0;
++}
++
++.slot .prog .cnt {
++  font-size: 11px;
++  font-weight: 700;
++  color: #5b5470;
++  white-space: nowrap;
++}
++
++.slot .lock {
++  position: absolute;
++  top: 11px;
++  right: 12px;
++  font-size: 14px;
++  opacity: 0.5;
++}
++
++.slot.done {
++  border-style: solid;
++  border-color: transparent;
++  background:
++    linear-gradient(var(--paper), var(--paper)) padding-box,
++    conic-gradient(from var(--a, 0deg), var(--magenta), var(--gold), var(--cyan), var(--leaf), var(--magenta)) border-box;
++}
++
++.slot.done::after {
++  content: '';
++  position: absolute;
++  inset: 0;
++  pointer-events: none;
++  mix-blend-mode: color-dodge;
++  opacity: 0.5;
++  background: linear-gradient(115deg, transparent 35%, rgba(255, 255, 255, 0.55) 48%, transparent 60%);
++  background-size: 250% 250%;
++  transition: background-position 0.6s;
++}
++
++.slot.done:hover::after {
++  background-position: 100% 0;
++}
++
++.slot.done .face {
++  filter: none;
++  opacity: 1;
++}
++
++.slot.done .prog .mini i {
++  background: var(--leaf);
++  width: 100% !important;
++}
++
++.slot.done .lock {
++  opacity: 1;
++}
++
++.overlay {
++  position: fixed;
++  inset: 0;
++  background: rgba(12, 9, 26, 0.66);
++  backdrop-filter: blur(3px);
++  display: flex;
++  align-items: flex-end;
++  justify-content: center;
++  z-index: 40;
++}
++
++@media (min-width: 640px) {
++  .overlay {
++    align-items: center;
++    padding: 24px;
++  }
++}
++
++.modal {
++  background: var(--paper);
++  width: 100%;
++  max-width: 520px;
++  border-radius: 22px 22px 0 0;
++  max-height: 92vh;
++  overflow: auto;
++  box-shadow: 0 -10px 50px var(--shadow);
++}
++
++@media (min-width: 640px) {
++  .modal {
++    border-radius: 22px;
++  }
++}
++
++.mhead {
++  padding: 20px 22px 14px;
++  position: sticky;
++  top: 0;
++  background: var(--paper);
++  z-index: 2;
++  border-bottom: 1px solid var(--paper2);
++}
++
++.mhead .x {
++  position: absolute;
++  top: 16px;
++  right: 18px;
++  border: 0;
++  background: var(--paper2);
++  width: 34px;
++  height: 34px;
++  border-radius: 50%;
++  font-size: 17px;
++  color: #5b5470;
++}
++
++.mhead .e {
++  font-size: 34px;
++}
++
++.mhead h3 {
++  margin: 6px 0 2px;
++  font-size: 21px;
++}
++
++.mhead p {
++  margin: 0;
++  color: var(--muted);
++  font-size: 13.5px;
++}
++
++.mbody {
++  padding: 16px 22px 26px;
++}
++
++.seg {
++  font-size: 12px;
++  font-weight: 800;
++  letter-spacing: 0.04em;
++  color: #5b5470;
++  text-transform: uppercase;
++  margin: 18px 0 9px;
++}
++
++.seg:first-child {
++  margin-top: 4px;
++}
++
++.ladder {
++  display: flex;
++  flex-direction: column;
++  gap: 8px;
++}
++
++.rung {
++  display: flex;
++  align-items: center;
++  gap: 11px;
++  padding: 10px 12px;
++  border-radius: 13px;
++  border: 1.5px solid var(--line);
++  background: #fff;
++}
++
++.rung.got {
++  border-color: transparent;
++  background:
++    linear-gradient(#fff, #fff) padding-box,
++    conic-gradient(from 30deg, var(--magenta), var(--gold), var(--cyan), var(--leaf)) border-box;
++}
++
++.rung.next {
++  border-color: var(--coral);
++  box-shadow: 0 0 0 3px rgba(255, 91, 58, 0.14);
++}
++
++.rung .medal {
++  width: 34px;
++  height: 34px;
++  border-radius: 10px;
++  display: grid;
++  place-items: center;
++  font-size: 17px;
++  font-weight: 800;
++  color: #fff;
++  font-family: 'Fredoka';
++}
++
++.rung .info {
++  flex: 1;
++}
++
++.rung .info b {
++  font-family: 'Fredoka';
++  font-size: 14.5px;
++}
++
++.rung .info span {
++  display: block;
++  font-size: 11.5px;
++  color: var(--muted);
++}
++
++.rung .st {
++  font-size: 12px;
++  font-weight: 800;
++  white-space: nowrap;
++}
++
++.rung.got .st {
++  color: var(--leaf);
++}
++
++.rung.next .st {
++  color: var(--coral);
++}
++
++.rung .st {
++  color: var(--muted);
++}
++
++.proofs {
++  display: grid;
++  grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
++  gap: 9px;
++}
++
++.proofs .ph {
++  aspect-ratio: 1;
++  border-radius: 12px;
++  background-size: cover;
++  background-position: center;
++  position: relative;
++  border: 1.5px solid var(--line);
++}
++
++.proofs .ph .rm {
++  position: absolute;
++  top: 3px;
++  right: 3px;
++  background: #000a;
++  color: #fff;
++  border: 0;
++  width: 20px;
++  height: 20px;
++  border-radius: 50%;
++  font-size: 12px;
++  line-height: 1;
++}
++
++.proofs .add {
++  aspect-ratio: 1;
++  border: 2px dashed var(--line);
++  border-radius: 12px;
++  background: #fff;
++  color: var(--muted);
++  display: grid;
++  place-items: center;
++  font-size: 24px;
++  font-weight: 300;
++}
++
++.artbox {
++  display: flex;
++  gap: 12px;
++  align-items: center;
++}
++
++.artbox .pv {
++  width: 74px;
++  height: 74px;
++  border-radius: 14px;
++  border: 1.5px solid var(--line);
++  background: #fff center/cover;
++  display: grid;
++  place-items: center;
++  font-size: 30px;
++}
++
++.artbox .txt {
++  flex: 1;
++  font-size: 12.5px;
++  color: var(--muted);
++  line-height: 1.45;
++}
++
++.ai-verify {
++  margin-top: 12px;
++  width: 100%;
++  padding: 11px;
++  border: 1.5px solid var(--line);
++  background: #fff;
++  border-radius: 12px;
++  font-weight: 600;
++  font-size: 13.5px;
++  display: flex;
++  gap: 8px;
++  align-items: center;
++  justify-content: center;
++}
++
++.ai-verdict {
++  margin-top: 10px;
++  font-size: 13px;
++  line-height: 1.5;
++  background: #fff;
++  border: 1.5px solid var(--line);
++  border-radius: 12px;
++  padding: 11px 13px;
++}
++
++.drawer {
++  position: fixed;
++  top: 0;
++  right: 0;
++  height: 100%;
++  width: min(400px, 100%);
++  background: var(--ink2);
++  z-index: 50;
++  transform: translateX(105%);
++  transition: transform 0.28s;
++  display: flex;
++  flex-direction: column;
++  box-shadow: -14px 0 40px #000a;
++}
++
++.drawer.open {
++  transform: none;
++}
++
++.dhead {
++  padding: 18px 18px 14px;
++  display: flex;
++  align-items: center;
++  gap: 10px;
++  color: var(--paper);
++  border-bottom: 1px solid #ffffff14;
++}
++
++.dhead .logo {
++  width: 38px;
++  height: 38px;
++  border-radius: 11px;
++  display: grid;
++  place-items: center;
++  font-size: 20px;
++  background: conic-gradient(from 210deg, var(--magenta), var(--gold), var(--cyan), var(--magenta));
++}
++
++.dhead b {
++  font-family: 'Fredoka';
++  font-size: 16px;
++  display: block;
++}
++
++.dhead span {
++  font-size: 11.5px;
++  color: #bcb4d4;
++}
++
++.dhead .x {
++  margin-left: auto;
++  background: #ffffff18;
++  border: 0;
++  color: #fff;
++  width: 32px;
++  height: 32px;
++  border-radius: 50%;
++  font-size: 16px;
++}
++
++.chat {
++  flex: 1;
++  overflow: auto;
++  padding: 16px;
++  display: flex;
++  flex-direction: column;
++  gap: 11px;
++}
++
++.bub {
++  max-width: 86%;
++  padding: 11px 14px;
++  border-radius: 16px;
++  font-size: 13.8px;
++  line-height: 1.5;
++  white-space: pre-wrap;
++}
++
++.bub.ai {
++  align-self: flex-start;
++  background: var(--paper);
++  color: var(--ink);
++  border-bottom-left-radius: 5px;
++}
++
++.bub.me {
++  align-self: flex-end;
++  background: linear-gradient(135deg, var(--coral), var(--magenta));
++  color: #fff;
++  border-bottom-right-radius: 5px;
++}
++
++.quick {
++  display: flex;
++  gap: 7px;
++  flex-wrap: wrap;
++  padding: 0 16px 10px;
++}
++
++.quick button {
++  font-size: 12px;
++  background: #ffffff14;
++  border: 1px solid #ffffff22;
++  color: var(--paper);
++  padding: 7px 11px;
++  border-radius: 99px;
++  font-weight: 600;
++}
++
++.dinput {
++  padding: 12px 14px;
++  border-top: 1px solid #ffffff14;
++  display: flex;
++  gap: 8px;
++}
++
++.dinput input {
++  flex: 1;
++  background: #ffffff12;
++  border: 1.5px solid #ffffff22;
++  border-radius: 12px;
++  padding: 11px 13px;
++  color: #fff;
++  font-size: 14px;
++}
++
++.dinput input:focus {
++  outline: none;
++  border-color: var(--magenta);
++}
++
++.dinput button {
++  border: 0;
++  border-radius: 12px;
++  padding: 0 16px;
++  font-weight: 700;
++  color: #fff;
++  background: linear-gradient(135deg, var(--coral), var(--magenta));
++}
++
++.toast {
++  position: fixed;
++  left: 50%;
++  bottom: 26px;
++  transform: translateX(-50%) translateY(40px);
++  background: var(--ink);
++  color: #fff;
++  padding: 13px 20px;
++  border-radius: 14px;
++  font-weight: 600;
++  font-size: 14px;
++  box-shadow: 0 14px 30px #000a;
++  opacity: 0;
++  transition: 0.3s;
++  z-index: 60;
++  display: flex;
++  gap: 9px;
++  align-items: center;
++  max-width: 90vw;
++}
++
++.toast.show {
++  opacity: 1;
++  transform: translateX(-50%);
++}
++
++.banner {
++  background: #ffd24d22;
++  border: 1px solid #ffd24d55;
++  color: #ffe7a0;
++  font-size: 12.5px;
++  padding: 9px 14px;
++  border-radius: 12px;
++  margin-bottom: 14px;
++  text-align: center;
++}
++
++.banner.warn {
++  background: #ff5b3a22;
++  border-color: #ff5b3a55;
++  color: #ffc9be;
++}
++
++.token-btn {
++  background: linear-gradient(135deg, #ffd24d22, #ff5e9c22);
++  border-color: #ffd24d66;
++  font-weight: 700;
++  font-size: 14px;
++  color: var(--ink);
++}
++
++.token-btn:hover {
++  background: linear-gradient(135deg, #ffd24d33, #ff5e9c33);
++}
+diff --git a/index.html b/index.html
+index 22e50c2..c56597c 100644
+--- a/index.html
++++ b/index.html
+@@ -1,26 +1,114 @@
+-<!DOCTYPE html>
+-<html lang="en">
+-<head>
+-<meta charset="UTF-8">
+-<title>IFR Privacy Policy</title>
+-<style>body{font-family:Arial;max-width:800px;margin:40px auto;padding:0 20px;line-height:1.6}</style>
+-</head>
+-<body>
+-<h1>Privacy Policy — IFuckingRich</h1>
+-<p>Last updated: April 11, 2026</p>
+-<h2>1. Information We Collect</h2>
+-<p>We collect your name, email address, and profile photo when you sign in with Google. We also store the status tiers you purchase within the app.</p>
+-<h2>2. How We Use Your Information</h2>
+-<p>Your information is used to display your public status profile and ranking within the app. Your name and tier are visible to other users in the global ranking.</p>
+-<h2>3. Data Storage</h2>
+-<p>Your data is stored securely using Google Firebase. We do not sell or share your personal information with third parties.</p>
+-<h2>4. Payments</h2>
+-<p>Payments are processed manually via PayPal or wire transfer. We do not store credit card or banking information.</p>
+-<h2>5. Google Sign-In</h2>
+-<p>We use Google Sign-In for authentication. Your Google account data is handled according to Google Privacy Policy.</p>
+-<h2>6. Your Rights</h2>
+-<p>You may request deletion of your account and data at any time by contacting us.</p>
+-<h2>7. Contact</h2>
+-<p>javierbartoli89@gmail.com</p>
+-</body>
+-</html>
+\ No newline at end of file
++<!DOCTYPE html>
++<html lang="es">
++<head>
++  <meta charset="UTF-8">
++  <meta name="viewport" content="width=device-width, initial-scale=1.0">
++  <title>Álbum de la Vida — Logros</title>
++  <link rel="preconnect" href="https://fonts.googleapis.com">
++  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
++  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
++  <link rel="stylesheet" href="css/styles.css">
++</head>
++<body>
++
++  <div id="auth">
++    <div class="card">
++      <div class="brand">
++        <div class="logo">🏆</div>
++        <div>
++          <h1>Álbum de la Vida</h1>
++          <p>Coleccioná los logros de tu vida</p>
++        </div>
++      </div>
++      <div class="tabs">
++        <button id="tab-login" class="on" type="button">Entrar</button>
++        <button id="tab-reg" type="button">Crear cuenta</button>
++      </div>
++      <div id="form">
++        <label class="fld" id="label-name">
++          Nombre de jugador
++          <input id="displayName" autocomplete="name" placeholder="cómo te verán en el álbum">
++        </label>
++        <label class="fld">
++          Email
++          <input id="email" type="email" autocomplete="email" placeholder="tu@email.com">
++        </label>
++        <label class="fld">
++          Contraseña
++          <input id="password" type="password" autocomplete="current-password" placeholder="••••••••">
++        </label>
++        <button class="btn-primary" id="submit" type="button">Entrar</button>
++        <div class="msg" id="amsg"></div>
++      </div>
++      <p class="note" id="authNote">
++        Tus datos se guardan en Firebase (Auth, Firestore y Storage).
++        Configurá tus credenciales en <code>js/firebase-config.js</code> antes de publicar.
++      </p>
++    </div>
++  </div>
++
++  <div id="main" class="hidden">
++    <div class="top">
++      <div class="logo">🏆</div>
++      <div class="who">
++        <b id="whoName">—</b>
++        <span id="whoTitle">Novato</span>
++      </div>
++      <div class="grow"></div>
++      <div class="lvl">
++        <div class="row">
++          <span id="lvlText">Nivel 1</span>
++          <span id="doneText">0 logros</span>
++        </div>
++        <div class="bar"><i id="lvlBar"></i></div>
++      </div>
++      <button class="icon-btn" type="button" data-action="places" data-tab="prov">🗺️ Lugares</button>
++      <button class="icon-btn" type="button" data-action="today">📍 Hoy</button>
++      <button class="icon-btn token-btn" type="button" data-action="open-tokens"><span id="tokenBadge">🪙 0</span></button>
++      <button class="icon-btn ai" type="button" data-action="drawer-open">✨ Entrenador IA</button>
++      <button class="icon-btn" type="button" data-action="logout">Salir</button>
++    </div>
++    <div id="configBanner" class="banner warn hidden">
++      Firebase no está configurado. Completá <code>js/firebase-config.js</code> con tus credenciales.
++    </div>
++    <div id="aiBanner" class="banner hidden">
++      El Entrenador IA requiere un backend/proxy para la API. Podés cargar logros y fotos igual.
++    </div>
++    <div class="catnav" id="catnav"></div>
++    <div class="cathead">
++      <h2 id="catTitle"></h2>
++      <p id="catDesc"></p>
++    </div>
++    <div id="board"></div>
++  </div>
++
++  <div class="overlay hidden" id="overlay">
++    <div class="modal" id="modal"></div>
++  </div>
++
++  <div class="drawer" id="drawer">
++    <div class="dhead">
++      <div class="logo">✨</div>
++      <div>
++        <b>El Entrenador</b>
++        <span>tu coach de logros</span>
++      </div>
++      <button class="x" type="button" data-action="drawer-close">✕</button>
++    </div>
++    <div class="chat" id="chat"></div>
++    <div class="quick">
++      <button type="button" data-quick="¿Qué logro me conviene encarar ahora?">¿Qué hago ahora?</button>
++      <button type="button" data-quick="Tirame 3 ideas locas para subir de nivel este finde">Ideas para el finde</button>
++      <button type="button" data-quick="¿Cómo voy con mi progreso?">¿Cómo voy?</button>
++    </div>
++    <div class="dinput">
++      <input id="chatInput" placeholder="Escribile al entrenador...">
++      <button type="button" data-action="send-chat">➤</button>
++    </div>
++  </div>
++
++  <div class="toast" id="toast"></div>
++
++  <script type="module" src="js/app.js"></script>
++</body>
++</html>
+diff --git a/js/app.js b/js/app.js
+new file mode 100644
+index 0000000..bc042f0
+--- /dev/null
++++ b/js/app.js
+@@ -0,0 +1,1237 @@
++import { isFirebaseConfigured, AI_API_URL } from './firebase-config.js';
++import {
++  watchAuth,
++  registerUser,
++  loginUser,
++  logoutUser,
++  getDisplayName,
++} from './services/auth.js';
++import {
++  loadUserMeta,
++  saveUserMeta,
++  getProofs as fetchProofs,
++  saveProofs,
++  getArtwork,
++  saveArtwork,
++  getVisitPhoto,
++  saveVisitPhoto,
++  deleteVisitPhotoDoc,
++  loadTokens,
++  adjustTokens,
++  logTokenTransaction,
++  saveCustomAchievement,
++  loadCustomAchievements,
++  deleteCustomAchievement,
++} from './services/firestore.js';
++import {
++  uploadProofPhoto,
++  uploadArtworkPhoto,
++  uploadVisitPhoto,
++  deleteStorageFile,
++} from './services/storage.js';
++import {
++  CATS,
++  TN,
++  TITLES,
++  PROVINCIAS,
++  PAISES_COMUNES,
++  BASE,
++  TIERS,
++  TOTAL,
++  achOf,
++  rebuildDynamic,
++} from './data.js';
++import { resize, matchProvincia, today, normalizeMeta, achBg } from './utils.js';
++
++/* ============================ ESTADO ============================ */
++let TAB = 'login';
++let currentUser = null;
++let META = normalizeMeta(null);
++let CURCAT = null;
++let CUR = null;
++let CURBASE = null;
++let CHAT = [];
++let GEO = null;
++let PTAB = 'prov';
++let toastT;
++let proofCache = { urls: [], paths: [] };
++let TOKEN_BALANCE = 0;
++
++const TOKEN_COST_CUSTOM_ACH = 5;
++const TOKENS_PER_LEVEL = 2;
++
++const WMO = {
++  0: ['☀️', 'Despejado'],
++  1: ['🌤️', 'Mayormente despejado'],
++  2: ['⛅', 'Parcialmente nublado'],
++  3: ['☁️', 'Nublado'],
++  45: ['🌫️', 'Niebla', 'niebla'],
++  48: ['🌫️', 'Niebla con escarcha', 'niebla'],
++  51: ['🌦️', 'Llovizna', 'lluvia'],
++  53: ['🌦️', 'Llovizna', 'lluvia'],
++  55: ['🌧️', 'Llovizna intensa', 'lluvia'],
++  61: ['🌧️', 'Lluvia', 'lluvia'],
++  63: ['🌧️', 'Lluvia', 'lluvia'],
++  65: ['🌧️', 'Lluvia fuerte', 'lluvia'],
++  66: ['🌧️', 'Lluvia helada', 'lluvia'],
++  67: ['🌧️', 'Lluvia helada', 'lluvia'],
++  71: ['🌨️', 'Nieve', 'nieve'],
++  73: ['🌨️', 'Nieve', 'nieve'],
++  75: ['❄️', 'Nevada fuerte', 'nieve'],
++  77: ['🌨️', 'Nieve', 'nieve'],
++  80: ['🌦️', 'Chaparrones', 'lluvia'],
++  81: ['🌧️', 'Chaparrones', 'lluvia'],
++  82: ['⛈️', 'Chaparrones fuertes', 'lluvia'],
++  85: ['🌨️', 'Chaparrones de nieve', 'nieve'],
++  86: ['❄️', 'Nevada', 'nieve'],
++  95: ['⛈️', 'Tormenta', 'tormenta'],
++  96: ['⛈️', 'Tormenta con granizo', 'tormenta'],
++  99: ['⛈️', 'Tormenta fuerte', 'tormenta'],
++};
++
++function uid() {
++  return currentUser?.uid;
++}
++
++function hasAI() {
++  return !!AI_API_URL;
++}
++
++async function callAI({ system, messages }) {
++  if (!hasAI()) return null;
++  const r = await fetch(AI_API_URL, {
++    method: 'POST',
++    headers: { 'Content-Type': 'application/json' },
++    body: JSON.stringify({ system, messages }),
++  });
++  if (!r.ok) throw new Error('AI request failed');
++  const data = await r.json();
++  return data.text || data.content || null;
++}
++
++function amsg(t, ok) {
++  const e = document.getElementById('amsg');
++  e.textContent = t;
++  e.className = 'msg ' + (ok ? 'ok' : 'err');
++}
++
++function switchTab(t) {
++  TAB = t;
++  document.getElementById('tab-login').classList.toggle('on', t === 'login');
++  document.getElementById('tab-reg').classList.toggle('on', t === 'reg');
++  document.getElementById('submit').textContent = t === 'login' ? 'Entrar' : 'Crear cuenta';
++  document.getElementById('label-name').classList.toggle('hidden', t === 'login');
++  amsg('');
++}
++
++async function doAuth() {
++  if (!isFirebaseConfigured()) {
++    amsg('Configurá Firebase en js/firebase-config.js primero');
++    return;
++  }
++  const email = document.getElementById('email').value.trim();
++  const password = document.getElementById('password').value;
++  const displayName = document.getElementById('displayName').value.trim();
++  if (!email || !password) {
++    amsg('Completá email y contraseña');
++    return;
++  }
++  if (TAB === 'reg' && !displayName) {
++    amsg('Elegí un nombre de jugador');
++    return;
++  }
++  try {
++    if (TAB === 'reg') {
++      await registerUser(email, password, displayName);
++      amsg('¡Cuenta creada! Entrando...', true);
++    } else {
++      await loginUser(email, password);
++    }
++  } catch (err) {
++    const code = err.code || '';
++    const msgs = {
++      'auth/email-already-in-use': 'Ese email ya está registrado',
++      'auth/invalid-email': 'Email inválido',
++      'auth/weak-password': 'La contraseña debe tener al menos 6 caracteres',
++      'auth/user-not-found': 'No existe esa cuenta',
++      'auth/wrong-password': 'Contraseña incorrecta',
++      'auth/invalid-credential': 'Email o contraseña incorrectos',
++    };
++    amsg(msgs[code] || err.message || 'Error al autenticar');
++  }
++}
++
++async function enter(user) {
++  currentUser = user;
++  META = await loadUserMeta(user.uid);
++  rebuildDynamic(META);
++  TOKEN_BALANCE = await loadTokens(user.uid);
++  document.getElementById('auth').classList.add('hidden');
++  document.getElementById('main').classList.remove('hidden');
++  document.getElementById('configBanner').classList.toggle('hidden', isFirebaseConfigured());
++  document.getElementById('aiBanner').classList.toggle('hidden', hasAI());
++  document.getElementById('whoName').textContent = '@' + getDisplayName(user);
++  buildNav();
++  selectCat(CATS[0].id);
++  refreshHeader();
++  resetChat();
++}
++
++async function earnTokens(delta, description) {
++  TOKEN_BALANCE = await adjustTokens(uid(), delta);
++  await logTokenTransaction(uid(), { type: 'earn', delta, description });
++  refreshTokenDisplay();
++  toast(`🪙 +${delta} token${delta > 1 ? 's' : ''} ganados — ${description}`);
++}
++
++async function spendTokens(delta, description) {
++  if (TOKEN_BALANCE < delta) return false;
++  TOKEN_BALANCE = await adjustTokens(uid(), -delta);
++  await logTokenTransaction(uid(), { type: 'spend', delta: -delta, description });
++  refreshTokenDisplay();
++  return true;
++}
++
++function refreshTokenDisplay() {
++  const el = document.getElementById('tokenBadge');
++  if (el) el.textContent = `🪙 ${TOKEN_BALANCE}`;
++}
++
++async function logout() {
++  await logoutUser();
++  currentUser = null;
++  META = normalizeMeta(null);
++  document.getElementById('main').classList.add('hidden');
++  document.getElementById('auth').classList.remove('hidden');
++  document.getElementById('email').value = '';
++  document.getElementById('password').value = '';
++  document.getElementById('displayName').value = '';
++  amsg('');
++  closeDrawer();
++}
++
++async function saveMeta() {
++  if (!uid()) return;
++  await saveUserMeta(uid(), META);
++}
++
++/* ============================ PROGRESO ============================ */
++function statValue(t) {
++  const s = META.spotify;
++  if (!s) return 0;
++  if (t.stat === 'plays') return s.totalPlays || 0;
++  if (t.stat === 'hours') return Math.round(s.hours || 0);
++  if (t.stat === 'track') return (s.maxTrack && s.maxTrack[1]) || 0;
++  if (t.stat === 'fan') return (s.fan && s.fan[1]) || 0;
++  if (t.stat === 'artists') return s.distinctArtists || 0;
++  return 0;
++}
++
++function effCount(baseId) {
++  return (META.counts[baseId] || 0) + ((META.vcredits && META.vcredits[baseId]) || 0);
++}
++
++function placeCount(t) {
++  const k = t.place === 'pais' ? 'pais' : 'prov';
++  return META.visits ? Object.keys(META.visits[k] || {}).length : 0;
++}
++
++function curVal(t) {
++  if (t.meta) return doneCount();
++  if (t.data) return statValue(t);
++  if (t.place) return placeCount(t);
++  return effCount(t.baseId);
++}
++
++function tierDone(tid) {
++  const t = TIERS[tid];
++  if (t.meta) return doneCount() >= t.target;
++  return curVal(t) >= t.target;
++}
++
++function doneCount() {
++  let n = 0;
++  for (const id in TIERS) {
++    const t = TIERS[id];
++    if (t.meta) continue;
++    if (curVal(t) >= t.target) n++;
++  }
++  return n;
++}
++
++function titleFor(n) {
++  let t = TITLES[0][1];
++  for (const [k, v] of TITLES) if (n >= k) t = v;
++  return t;
++}
++
++function levelFor(n) {
++  return Math.floor(n / 8) + 1;
++}
++
++function refreshHeader() {
++  const n = doneCount();
++  document.getElementById('doneText').textContent = n + ' / ' + TOTAL + ' logros';
++  document.getElementById('lvlText').textContent = 'Nivel ' + levelFor(n);
++  document.getElementById('whoTitle').textContent = titleFor(n);
++  document.getElementById('lvlBar').style.width = ((n % 8) / 8) * 100 + '%';
++  refreshTokenDisplay();
++}
++
++/* ============================ NAV + TABLERO ============================ */
++function catDone(c) {
++  let d = 0;
++  let tot = 0;
++  achOf(c, META).forEach((a) =>
++    a.t.forEach((t, i) => {
++      if (a.meta) return;
++      tot++;
++      if (tierDone(a.id + '#' + i)) d++;
++    })
++  );
++  return [d, tot];
++}
++
++function buildNav() {
++  const nav = document.getElementById('catnav');
++  nav.innerHTML = '';
++  CATS.forEach((c) => {
++    const [d, tot] = catDone(c);
++    const b = document.createElement('button');
++    b.type = 'button';
++    b.innerHTML = `<span class="e">${c.emoji}</span>${c.name}<span class="pill">${c.id === 'epicas' ? '★' : c.id === 'local' && !tot ? '＋' : d + '/' + tot}</span>`;
++    b.dataset.cat = c.id;
++    b.onclick = () => selectCat(c.id);
++    nav.appendChild(b);
++  });
++}
++
++function selectCat(id) {
++  CURCAT = id;
++  document.querySelectorAll('#catnav button').forEach((b) => b.classList.toggle('on', b.dataset.cat === id));
++  const c = CATS.find((x) => x.id === id);
++  const [d, tot] = catDone(c);
++  document.getElementById('catTitle').innerHTML = c.emoji + ' ' + c.name;
++  document.getElementById('catDesc').textContent =
++    c.id === 'epicas'
++      ? 'Se desbloquean solas a medida que completás logros'
++      : c.id === 'local'
++        ? 'Logros típicos de tu país, creados por la IA'
++        : `${d} de ${tot} niveles desbloqueados en esta categoría`;
++  renderBoard(c);
++}
++
++async function renderBoard(c) {
++  const board = document.getElementById('board');
++  board.innerHTML = '';
++  if (c.dynamic && !achOf(c, META).length) {
++    renderLocalCTA(board);
++    return;
++  }
++  if (c.dynamic) {
++    const bar = document.createElement('div');
++    bar.style.cssText = 'text-align:right;margin:-2px 2px 10px';
++    bar.innerHTML = `<span style="color:#c9c2dd;font-size:12.5px;margin-right:8px">Logros de ${META.localPack ? META.localPack.country : ''}</span><button class="icon-btn" type="button" data-action="regen-local" style="display:inline-flex;padding:6px 12px">🔄 Otro país / regenerar</button>`;
++    board.appendChild(bar);
++  }
++  for (const a of achOf(c, META)) {
++    const g = document.createElement('div');
++    g.className = 'group';
++    const gd = a.t.filter((t, i) => tierDone(a.id + '#' + i)).length;
++    g.innerHTML = `<div class="grouphead"><span class="ge">${a.emoji}</span>${a.name}<span class="gline"></span><span style="font-size:12px;color:#b9b2cf">${gd}/${a.t.length}</span></div>`;
++    const grid = document.createElement('div');
++    grid.className = 'grid';
++    for (let i = 0; i < a.t.length; i++) {
++      const tid = a.id + '#' + i;
++      const t = TIERS[tid];
++      const cnt = t.meta ? doneCount() : curVal(t);
++      const done = tierDone(tid);
++      const art = META.hasArt[tid] ? await getArtwork(uid(), tid) : '';
++      const el = document.createElement('div');
++      const bg = achBg(a.id + '_' + i, a.emoji);
++      el.className = 'slot' + (done ? ' done' : '') + (art ? ' has-art' : '');
++      el.style.setProperty('--a', Math.random() * 360 + 'deg');
++      el.style.setProperty('--ach-bg', `url("${bg}")`);
++      if (art) el.style.setProperty('--art', `url(${art})`);
++      el.innerHTML = `
++        <div class="tier t${i}">${a.meta ? 'META' : a.data ? 'DATO' : TN[i]}</div>
++        <div class="lock">${done ? '✨' : a.data ? '📊' : '🔒'}</div>
++        <div class="face ach-face">${art ? '' : ''}</div>
++        <div class="nm">${a.name}</div>
++        <div class="ds">${a.data ? 'Llegá a ' + t.target + ' ' + a.unit : 'Juntá ' + t.target + ' ' + a.unit}</div>
++        <div class="prog"><div class="mini"><i style="width:${Math.min(100, (cnt / t.target) * 100)}%"></i></div><div class="cnt">${Math.min(cnt, t.target)}/${t.target}</div></div>`;
++      el.onclick = () => {
++        if (t.place) openPlaces(t.place === 'pais' ? 'pais' : 'prov');
++        else openModal(tid);
++      };
++      grid.appendChild(el);
++    }
++    g.appendChild(grid);
++    board.appendChild(g);
++  }
++}
++
++/* ============================ FOTOS (Firebase Storage) ============================ */
++async function loadProofs(baseId) {
++  proofCache = await fetchProofs(uid(), baseId);
++  return proofCache.urls;
++}
++
++async function openModal(tid) {
++  if (TIERS[tid].place) {
++    openPlaces(TIERS[tid].place === 'pais' ? 'pais' : 'prov');
++    return;
++  }
++  CUR = tid;
++  const t = TIERS[tid];
++  CURBASE = t.baseId;
++  const base = BASE[t.baseId];
++  const m = document.getElementById('modal');
++  m.innerHTML = `<div class="mhead"><button class="x" type="button" data-action="close-modal">✕</button>
++    <div class="e">${t.emoji}</div><h3>${t.name}</h3><p>${t.catName} · ${t.meta ? 'misión automática' : t.data ? 'verificado con tus datos reales' : 'subí fotos y desbloqueá niveles'}</p></div>
++    <div class="mbody" id="mbody"></div>`;
++  const b = document.getElementById('mbody');
++
++  if (t.data) {
++    const has = !!META.spotify;
++    const val = statValue(t);
++    const s = META.spotify;
++    let ladder = '<div class="ladder">';
++    BASE[t.baseId].t.forEach((tg, i) => {
++      const got = val >= tg;
++      ladder += `<div class="rung ${got ? 'got' : ''}"><div class="medal t${i}">${got ? '✓' : '★'}</div><div class="info"><b>${TN[i]} · ${tg}</b><span>${BASE[t.baseId].unit}</span></div><div class="st">${got ? '¡Logrado!' : val + '/' + tg}</div></div>`;
++    });
++    ladder += '</div>';
++    b.innerHTML = `<div class="seg">Logro verificado por datos</div>
++      <p style="font-size:13.5px;line-height:1.55;margin:0 0 4px">Esto <b>no se carga a mano</b>: se calcula desde el historial real que te da Spotify. Pedí tu <b>"Extended Streaming History"</b> en spotify.com → Privacidad, y subí acá los archivos <code>Streaming_History_Audio_*.json</code>.</p>
++      ${has ? `<div class="banner" style="margin:12px 0 6px;text-align:left">📊 Datos cargados: <b>${s.totalPlays.toLocaleString()}</b> reproducciones · <b>${Math.round(s.hours).toLocaleString()}</b> h · <b>${s.distinctArtists.toLocaleString()}</b> artistas.<br>Banda #1: <b>${s.fan ? s.fan[0] : '—'}</b> (${s.fan ? s.fan[1] : 0}) · Canción top: <b>${s.maxTrack ? s.maxTrack[0] : '—'}</b> (${s.maxTrack ? s.maxTrack[1] : 0})</div>` : ''}
++      <label class="btn-primary" style="display:block;text-align:center;margin:12px 0 4px;cursor:pointer">${has ? 'Volver a importar' : 'Importar mi historial de Spotify'}<input type="file" accept=".json,application/json" multiple data-input="spotify" style="display:none"></label>
++      <div id="impStatus" style="font-size:12.5px;color:var(--muted);text-align:center;min-height:16px"></div>
++      <div class="seg">Niveles de este logro</div>${ladder}`;
++    document.getElementById('overlay').classList.remove('hidden');
++    return;
++  }
++
++  if (t.meta) {
++    const n = doneCount();
++    b.innerHTML = `<div class="seg">Misión épica</div>
++      <p style="font-size:14px;line-height:1.55;margin:0">Se desbloquea cuando completás <b>${t.target} niveles</b> en total (sumando todas las categorías).<br><br>Vas <b>${n} de ${t.target}</b>. ${n >= t.target ? '¡Ya sos leyenda! 🏆' : '¡Seguí coleccionando!'}</p>
++      <div class="bar" style="margin-top:14px"><i style="width:${Math.min(100, (n / t.target) * 100)}%;background:linear-gradient(90deg,var(--cyan),var(--magenta))"></i></div>`;
++    document.getElementById('overlay').classList.remove('hidden');
++    return;
++  }
++
++  const proofs = await loadProofs(CURBASE);
++  const max = base.t[base.t.length - 1];
++  const vc = (META.vcredits && META.vcredits[t.baseId]) || 0;
++  const cnt = proofs.length + vc;
++  const art = META.hasArt[tid] ? await getArtwork(uid(), tid) : '';
++  let ladder = '<div class="ladder">';
++  base.t.forEach((tg, i) => {
++    const got = cnt >= tg;
++    const isNext = !got && (i === 0 || cnt >= base.t[i - 1]);
++    const falta = Math.max(0, tg - cnt);
++    ladder += `<div class="rung ${got ? 'got' : ''} ${isNext ? 'next' : ''}">
++      <div class="medal t${i}">${got ? '✓' : tg}</div>
++      <div class="info"><b>${TN[i]} · ${tg} ${base.unit.split(' ')[0]}</b><span>Juntá ${tg} ${base.unit}</span></div>
++      <div class="st">${got ? '¡Logrado!' : isNext ? 'faltan ' + falta : 'bloqueado'}</div></div>`;
++  });
++  ladder += '</div>';
++
++  let html = `<div class="seg">Niveles de este logro</div>${ladder}
++    ${vc ? `<div class="banner" style="margin:10px 0 0;text-align:left">📍 +${vc} verificado(s) por contexto (GPS/clima), además de tus fotos.</div>` : ''}
++    <div class="seg">Tu álbum de fotos (${proofs.length}/${max})</div><div class="proofs" id="proofs"></div>
++    <div class="seg">Imagen del nivel ${TN[t.idx]} (la ponés vos 🎨)</div>
++    <div class="artbox">
++      <div class="pv" id="artPv" style="${art ? `background-image:url(${art})` : ''}">${art ? '' : t.emoji}</div>
++      <div class="txt">Subí tu imagen única para la figurita <b>${TN[t.idx]}</b> de este logro.
++        <br><label style="color:var(--coral);font-weight:700;cursor:pointer">Elegir imagen<input type="file" accept="image/*" data-input="art" style="display:none"></label></div>
++    </div>`;
++  if (proofs.length) {
++    html += `<button class="ai-verify" type="button" data-action="verify-photo">🤖 Que el Entrenador revise tu última foto</button><div class="ai-verdict hidden" id="verdict"></div>`;
++  }
++  b.innerHTML = html;
++  drawProofs(proofs, max);
++  document.getElementById('overlay').classList.remove('hidden');
++}
++
++function drawProofs(proofs, max) {
++  const wrap = document.getElementById('proofs');
++  if (!wrap) return;
++  wrap.innerHTML = '';
++  proofs.forEach((src, i) => {
++    const d = document.createElement('div');
++    d.className = 'ph';
++    d.style.backgroundImage = `url(${src})`;
++    d.innerHTML = `<button class="rm" type="button" data-action="remove-proof" data-index="${i}">✕</button>`;
++    wrap.appendChild(d);
++  });
++  if (proofs.length < max) {
++    const add = document.createElement('label');
++    add.className = 'add';
++    add.innerHTML = `+<input type="file" accept="image/*" data-input="proof" style="display:none">`;
++    wrap.appendChild(add);
++  }
++}
++
++function closeModal() {
++  document.getElementById('overlay').classList.add('hidden');
++  CUR = null;
++  CURBASE = null;
++}
++
++async function uploadProof(file) {
++  const base = BASE[CURBASE];
++  const max = base.t[base.t.length - 1];
++  let { urls, paths } = await fetchProofs(uid(), CURBASE);
++  if (urls.length >= max) return;
++  const before = doneCount();
++  const dataUrl = await resize(file, 360, 0.55);
++  const uploaded = await uploadProofPhoto(uid(), CURBASE, urls.length, dataUrl);
++  urls.push(uploaded.url);
++  paths.push(uploaded.path);
++  await saveProofs(uid(), CURBASE, urls, paths);
++  META.counts[CURBASE] = urls.length;
++  await saveMeta();
++  const newly = base.t.filter((t) => t === urls.length);
++  if (newly.length) {
++    const i = base.t.indexOf(urls.length);
++    toast(`🏆 ¡Nivel ${TN[i]} desbloqueado en ${base.name}!`);
++    setTimeout(() => earnTokens(TOKENS_PER_LEVEL, `Nivel ${TN[i]} de ${base.name}`), 800);
++  }
++  const after = doneCount();
++  if (Math.floor(before / 8) !== Math.floor(after / 8)) setTimeout(() => toast('⭐ ¡Subiste de nivel!'), 1200);
++  openModal(CUR);
++  refreshHeader();
++  buildNav();
++  selectCat(CURCAT);
++}
++
++async function removeProof(i) {
++  const base = BASE[CURBASE];
++  let { urls, paths } = await fetchProofs(uid(), CURBASE);
++  if (paths[i]) await deleteStorageFile(paths[i]);
++  urls.splice(i, 1);
++  paths.splice(i, 1);
++  await saveProofs(uid(), CURBASE, urls, paths);
++  META.counts[CURBASE] = urls.length;
++  await saveMeta();
++  openModal(CUR);
++  refreshHeader();
++  buildNav();
++  selectCat(CURCAT);
++}
++
++async function uploadArt(file) {
++  const dataUrl = await resize(file, 500, 0.7);
++  const uploaded = await uploadArtworkPhoto(uid(), CUR, dataUrl);
++  await saveArtwork(uid(), CUR, uploaded.url, uploaded.path);
++  META.hasArt[CUR] = 1;
++  await saveMeta();
++  const pv = document.getElementById('artPv');
++  pv.style.backgroundImage = `url(${uploaded.url})`;
++  pv.textContent = '';
++  selectCat(CURCAT);
++  toast('🎨 Imagen guardada');
++}
++
++async function importSpotify(files) {
++  if (!files.length) return;
++  const st = document.getElementById('impStatus');
++  if (st) st.textContent = 'Leyendo ' + files.length + ' archivo(s)...';
++  const artist = new Map();
++  const track = new Map();
++  let total = 0;
++  let ms = 0;
++  let skipped = 0;
++  for (const f of files) {
++    let arr;
++    try {
++      arr = JSON.parse(await f.text());
++    } catch {
++      skipped++;
++      continue;
++    }
++    if (!Array.isArray(arr)) {
++      skipped++;
++      continue;
++    }
++    for (const r of arr) {
++      const a = r.master_metadata_album_artist_name ?? r.artistName;
++      const tr = r.master_metadata_track_name ?? r.trackName;
++      const m = r.ms_played ?? r.msPlayed;
++      if (a == null || tr == null || m == null) continue;
++      ms += m;
++      if (m >= 30000) {
++        total++;
++        artist.set(a, (artist.get(a) || 0) + 1);
++        const k = tr + ' — ' + a;
++        track.set(k, (track.get(k) || 0) + 1);
++      }
++    }
++  }
++  if (!total) {
++    if (st) st.textContent = 'No encontré reproducciones válidas. ¿Subiste los Streaming_History_Audio_*.json?';
++    return;
++  }
++  const topA = [...artist.entries()].sort((x, y) => y[1] - x[1]);
++  const topT = [...track.entries()].sort((x, y) => y[1] - x[1]);
++  META.spotify = {
++    totalPlays: total,
++    hours: ms / 3600000,
++    distinctArtists: artist.size,
++    fan: topA[0] || null,
++    maxTrack: topT[0] || null,
++    topArtists: topA.slice(0, 5),
++    topTracks: topT.slice(0, 5),
++    importedAt: Date.now(),
++  };
++  await saveMeta();
++  toast('📊 ¡Historial importado! ' + total.toLocaleString() + ' reproducciones');
++  openModal(CUR);
++  refreshHeader();
++  buildNav();
++}
++
++/* ============================ IA ENTRENADOR ============================ */
++function resetChat() {
++  CHAT = [];
++  document.getElementById('chat').innerHTML = '';
++  if (!currentUser) return;
++  addBub('ai', '¡Buenas, @' + getDisplayName(currentUser) + '! 💪 Soy tu Entrenador de Logros. Mi misión es empujarte a completar la mayor cantidad de figuritas de tu vida. Tocá una sugerencia o preguntame lo que quieras.');
++}
++
++function addBub(who, txt) {
++  const c = document.getElementById('chat');
++  const d = document.createElement('div');
++  d.className = 'bub ' + who;
++  d.textContent = txt;
++  c.appendChild(d);
++  c.scrollTop = c.scrollHeight;
++  return d;
++}
++
++function openDrawer() {
++  document.getElementById('drawer').classList.add('open');
++}
++
++function closeDrawer() {
++  document.getElementById('drawer').classList.remove('open');
++}
++
++function progressSummary() {
++  const n = doneCount();
++  const almost = [];
++  for (const id in TIERS) {
++    const t = TIERS[id];
++    if (t.meta) continue;
++    const c = META.counts[t.baseId] || 0;
++    if (c < t.target && c >= Math.max(0, t.target - 2) && (t.idx === 0 || (META.counts[t.baseId] || 0) >= t.tiers[t.idx - 1]))
++      almost.push(`${t.name} ${TN[t.idx]} (te faltan ${t.target - c} ${t.unit})`);
++  }
++  return `Nivel ${levelFor(n)} (${titleFor(n)}). ${n} de ${TOTAL} niveles completados.
++Cerca de desbloquear: ${almost.slice(0, 12).join('; ') || 'arrancá con cualquier logro fácil'}.`;
++}
++
++async function sendChat(text) {
++  const inp = document.getElementById('chatInput');
++  const msg = (text || inp.value).trim();
++  if (!msg) return;
++  inp.value = '';
++  addBub('me', msg);
++  CHAT.push({ role: 'user', content: msg });
++  const typing = addBub('ai', 'escribiendo…');
++  if (!hasAI()) {
++    typing.textContent = 'El Entrenador con IA requiere configurar AI_API_URL en firebase-config.js (con un backend seguro). Igual podés cargar logros y fotos. 😉';
++    return;
++  }
++  const sys = `Sos "El Entrenador de Logros", un coach argentino canchero, motivador y con humor, de una app llamada Álbum de la Vida donde se coleccionan logros de la vida real subiendo fotos. Cada logro tiene niveles Bronce/Plata/Oro que se desbloquean en cascada. Hablá en español rioplatense, breve y con energía (máx 5-6 líneas). Dale ideas concretas y divertidas y empujalo a completar más niveles. Progreso real:
++${progressSummary()}`;
++  try {
++    const out = await callAI({ system: sys, messages: CHAT });
++    typing.textContent = out || 'Uy, no me salió. Probá de nuevo.';
++    CHAT.push({ role: 'assistant', content: typing.textContent });
++  } catch {
++    typing.textContent = 'Se me cortó la señal 😅 probá de nuevo en un toque.';
++  }
++}
++
++async function verifyPhoto() {
++  const t = TIERS[CUR];
++  const proofs = await loadProofs(CURBASE);
++  if (!proofs.length) return;
++  const v = document.getElementById('verdict');
++  v.classList.remove('hidden');
++  v.textContent = '🤖 Revisando tu foto...';
++  if (!hasAI()) {
++    v.textContent = 'La revisión con IA requiere configurar AI_API_URL con un backend seguro.';
++    return;
++  }
++  try {
++    const out = await callAI({
++      messages: [
++        {
++          role: 'user',
++          content: `Esta foto es para el logro "${t.name}": juntar ${t.unit}. URL de la imagen: ${proofs[proofs.length - 1]}. Decime corto, divertido y canchero (español rioplatense, 2-3 líneas) si parece cumplir. Es un juego: sé generoso pero honesto.`,
++        },
++      ],
++    });
++    v.textContent = out || 'No pude analizarla, ¡pero seguro está buenísima!';
++  } catch {
++    v.textContent = 'No pude revisarla ahora 😅';
++  }
++}
++
++/* ============================ HOY / GPS / CLIMA ============================ */
++function openToday() {
++  const p = META.place;
++  const m = document.getElementById('modal');
++  m.innerHTML = `<div class="mhead"><button class="x" type="button" data-action="close-modal">✕</button>
++    <div class="e">📍</div><h3>Hoy</h3><p>tu lugar, el clima y un reto, todo en vivo</p></div>
++    <div class="mbody" id="mbody">
++      <div class="seg">Dónde estás</div>
++      <div id="placeBox" style="font-size:13.5px;line-height:1.5">${p ? placeLine(p) : '<span style="color:var(--muted)">Tocá el botón para detectar tu provincia y país por GPS. Se suman a <b>Provinciano</b> y <b>Sin Fronteras</b>.</span>'}</div>
++      <button class="btn-primary" type="button" data-action="detect-location" style="display:block;text-align:center;margin:10px 0 2px">📡 Detectar mi ubicación</button>
++      <div id="placesCol" style="font-size:12.5px;color:var(--muted);text-align:center">${placesSummary()}</div>
++      <div class="seg">Clima ahora</div>
++      <div id="wxBox" style="font-size:13.5px;color:var(--muted)">Detectá tu ubicación primero ↑</div>
++      <div class="seg">Sol de hoy</div>
++      <div id="sunBox" style="font-size:13.5px;color:var(--muted)">Detectá tu ubicación primero ↑</div>
++      <div class="seg">Reto del día 🎲</div>
++      <div id="retoBox" style="font-size:13.5px;line-height:1.5">${META.reto && META.reto.date === today() ? META.reto.text : '<span style="color:var(--muted)">Pedile al Entrenador un reto exprés para hoy.</span>'}</div>
++      <button class="btn-primary" type="button" data-action="gen-reto" style="display:block;text-align:center;margin:10px 0 2px">${META.reto && META.reto.date === today() ? 'Otro reto' : 'Generar reto del día'}</button>
++    </div>`;
++  document.getElementById('overlay').classList.remove('hidden');
++  if (GEO) {
++    loadWeather();
++    loadSun();
++  }
++}
++
++function placeLine(p) {
++  return `📍 <b>${p.city || p.prov || '—'}</b>${p.prov ? ', ' + p.prov : ''} · ${p.pais || '—'}`;
++}
++
++function placesSummary() {
++  const pr = Object.keys(META.visits.prov).length;
++  const pa = Object.keys(META.visits.pais).length;
++  return `Visitadas: <b>${pr}</b>/24 provincias · <b>${pa}</b> país(es). <a href="#" data-action="places" data-tab="prov" style="color:var(--coral);font-weight:700">Ver mapa →</a>`;
++}
++
++function detectLocation() {
++  const box = document.getElementById('placeBox');
++  if (!navigator.geolocation) {
++    box.innerHTML = 'Tu dispositivo/navegador no permite geolocalización acá.';
++    return;
++  }
++  box.innerHTML = 'Buscando señal de GPS... 📡';
++  navigator.geolocation.getCurrentPosition(
++    async (pos) => {
++      GEO = { lat: pos.coords.latitude, lon: pos.coords.longitude };
++      try {
++        const r = await fetch(
++          `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${GEO.lat}&lon=${GEO.lon}&accept-language=es`
++        );
++        const d = await r.json();
++        const a = d.address || {};
++        const prov = a.state || a.region || a.state_district || '';
++        const pais = a.country || '';
++        const city = a.city || a.town || a.village || a.municipality || a.county || '';
++        META.place = { lat: GEO.lat, lon: GEO.lon, prov, pais, city };
++        const added = [];
++        const canon = matchProvincia(prov, PROVINCIAS);
++        if (canon && addVisit('prov', canon, 'gps')) added.push(canon);
++        if (pais && addVisit('pais', pais, 'gps')) added.push(pais);
++        await saveMeta();
++        box.innerHTML = placeLine(META.place);
++        document.getElementById('placesCol').innerHTML = placesSummary();
++        if (added.length) {
++          toast('🗺️ ¡Nuevo lugar visitado: ' + added.join(' · ') + '!');
++          refreshHeader();
++          buildNav();
++          selectCat(CURCAT);
++        }
++        loadWeather();
++        loadSun();
++      } catch {
++        box.innerHTML = 'Te ubiqué, pero no pude leer el nombre del lugar. Las coordenadas sirven para clima y sol.';
++        loadWeather();
++        loadSun();
++      }
++    },
++    (err) => {
++      box.innerHTML = 'No pude acceder al GPS (' + (err.message || 'permiso denegado') + ').';
++    },
++    { enableHighAccuracy: false, timeout: 10000 }
++  );
++}
++
++function bumpV(baseId) {
++  META.vcredits[baseId] = (META.vcredits[baseId] || 0) + 1;
++}
++
++async function loadWeather() {
++  const box = document.getElementById('wxBox');
++  if (!box || !GEO) return;
++  box.textContent = 'Consultando el clima...';
++  try {
++    const r = await fetch(
++      `https://api.open-meteo.com/v1/forecast?latitude=${GEO.lat}&longitude=${GEO.lon}&current=temperature_2m,weather_code&timezone=auto`
++    );
++    const d = await r.json();
++    const c = d.current;
++    const w = WMO[c.weather_code] || ['🌍', '—'];
++    const temp = Math.round(c.temperature_2m);
++    let base = w[2] || null;
++    if (!base && temp >= 30) base = 'verano';
++    let html = `${w[0]} <b>${w[1]}</b> · ${temp}°C`;
++    if (base) {
++      const a = BASE[base];
++      html += `<br><div style="margin-top:8px">Contexto detectado para <b>${a.name}</b>. ${claimable(base) ? `<button class="icon-btn" type="button" data-action="claim" data-base="${base}" style="margin-top:4px">✅ Reclamar logro</button>` : '<span style="color:var(--leaf);font-weight:700">ya reclamado hoy</span>'}</div>`;
++    }
++    box.innerHTML = html;
++  } catch {
++    box.innerHTML = 'No pude leer el clima.';
++  }
++}
++
++async function loadSun() {
++  const box = document.getElementById('sunBox');
++  if (!box || !GEO) return;
++  box.textContent = 'Calculando salida y puesta del sol...';
++  try {
++    const r = await fetch(`https://api.sunrise-sunset.org/json?lat=${GEO.lat}&lng=${GEO.lon}&formatted=0`);
++    const d = await r.json();
++    if (d.status !== 'OK') throw 0;
++    const sr = new Date(d.results.sunrise);
++    const ss = new Date(d.results.sunset);
++    const now = new Date();
++    const fmt = (x) => x.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' });
++    const near = (a) => Math.abs(now - a) <= 40 * 60000;
++    let html = `🌅 Amanecer <b>${fmt(sr)}</b> · 🌇 Atardecer <b>${fmt(ss)}</b>`;
++    if (near(sr))
++      html += `<br><div style="margin-top:8px">¡Estás en horario de amanecer! ${claimable('amanecer') ? `<button class="icon-btn" type="button" data-action="claim" data-base="amanecer">✅ Reclamar Madrugador</button>` : '<span style="color:var(--leaf);font-weight:700">ya reclamado hoy</span>'}</div>`;
++    if (near(ss))
++      html += `<br><div style="margin-top:8px">¡Estás en horario de atardecer! ${claimable('atardecer') ? `<button class="icon-btn" type="button" data-action="claim" data-base="atardecer">✅ Reclamar Atardecer</button>` : '<span style="color:var(--leaf);font-weight:700">ya reclamado hoy</span>'}</div>`;
++    box.innerHTML = html;
++  } catch {
++    box.innerHTML = 'No pude leer el horario solar.';
++  }
++}
++
++function claimable(base) {
++  return META.vclaim[base] !== today();
++}
++
++async function claimContext(base) {
++  if (!claimable(base)) {
++    toast('Ese ya lo reclamaste hoy 😉');
++    return;
++  }
++  bumpV(base);
++  META.vclaim[base] = today();
++  await saveMeta();
++  toast('✅ ¡Sumaste a ' + BASE[base].name + ' (verificado)!');
++  refreshHeader();
++  buildNav();
++  selectCat(CURCAT);
++  loadWeather();
++  loadSun();
++}
++
++async function genReto() {
++  const box = document.getElementById('retoBox');
++  box.textContent = 'El Entrenador está pensando un reto... 🎲';
++  if (!hasAI()) {
++    box.textContent = 'El reto con IA requiere configurar AI_API_URL.';
++    return;
++  }
++  const ctx = META.place ? `Está en ${META.place.city || ''} ${META.place.prov || ''}, ${META.place.pais || ''}.` : '';
++  try {
++    const txt = await callAI({
++      messages: [
++        {
++          role: 'user',
++          content: `Sos el Entrenador de Logros (coach argentino canchero) de la app Álbum de la Vida. Inventá UN solo reto exprés y divertido para HOY, de la vida real, que la persona pueda hacer en el día y le sume logros (fotos con gente, comida, naturaleza, etc.). ${ctx} ${progressSummary()} Respondé en 2-3 líneas, español rioplatense, con onda y un emoji. Solo el reto, sin saludos.`,
++        },
++      ],
++    });
++    META.reto = { date: today(), text: txt || 'Salí y sacate una foto con alguien que no conozcas. ¡Dale!' };
++    await saveMeta();
++    box.textContent = META.reto.text;
++  } catch {
++    box.textContent = 'No pude generar el reto ahora 😅 probá de nuevo.';
++  }
++}
++
++/* ============================ SABOR LOCAL ============================ */
++function renderLocalCTA(board) {
++  const opts = PAISES_COMUNES.map((p) => `<option value="${p}">`).join('');
++  board.innerHTML = `<div class="group"><div style="background:var(--paper);border-radius:18px;padding:22px;max-width:480px;margin:0 auto;text-align:center">
++    <div style="font-size:42px">🌶️</div>
++    <h3 style="margin:6px 0 4px;font-family:'Fredoka'">Tus logros típicos</h3>
++    <p style="font-size:13.5px;color:var(--muted);line-height:1.5;margin:0 0 14px">Decime tu país y el Entrenador te arma 7 logros bien locales para coleccionar con fotos.</p>
++    <input id="ctryInput" list="ctryList" value="${META.country || ''}" placeholder="Tu país (ej: México)" style="width:100%;padding:12px 14px;border:1.5px solid var(--line);border-radius:11px;font-size:15px;margin-bottom:10px">
++    <datalist id="ctryList">${opts}</datalist>
++    <button class="btn-primary" type="button" data-action="gen-local">✨ Generar mis logros locales</button>
++    <div id="localStatus" style="font-size:12.5px;color:var(--muted);margin-top:10px;min-height:16px"></div>
++  </div></div>`;
++}
++
++async function genLocalPack() {
++  const inp = document.getElementById('ctryInput');
++  const country = (inp.value || '').trim();
++  const st = document.getElementById('localStatus');
++  if (!country) {
++    st.textContent = 'Escribí tu país primero 🙂';
++    return;
++  }
++  META.country = country;
++  if (!hasAI()) {
++    st.textContent = 'La generación con IA requiere AI_API_URL. Guardamos tu país igual.';
++    await saveMeta();
++    return;
++  }
++  st.textContent = 'El Entrenador está cocinando logros de ' + country + '... 🍳';
++  try {
++    let txt = await callAI({
++      messages: [
++        {
++          role: 'user',
++          content: `Generá 7 "logros" típicos y divertidos del país: ${country}, para una app donde se coleccionan experiencias de la vida real con fotos. Mezclá comidas icónicas, lugares emblemáticos y costumbres locales. Devolvé SOLO un array JSON válido, sin texto extra, con objetos: [{"name":"...","emoji":"...","unit":"..."}]. En español. Exactamente 7 objetos.`,
++        },
++      ],
++    });
++    txt = (txt || '').replace(/```json|```/g, '').trim();
++    const start = txt.indexOf('[');
++    const end = txt.lastIndexOf(']');
++    if (start < 0 || end < 0) throw 0;
++    const arr = JSON.parse(txt.slice(start, end + 1));
++    const items = arr.slice(0, 7).map((o, i) => ({
++      id: 'loc_' + i,
++      name: String(o.name || 'Logro ' + (i + 1)).slice(0, 40),
++      emoji: String(o.emoji || '⭐').slice(0, 4),
++      unit: String(o.unit || 'cosas distintas').slice(0, 80),
++      t: [3, 6, 12],
++    }));
++    if (!items.length) throw 0;
++    META.localPack = { country, items, at: Date.now() };
++    rebuildDynamic(META);
++    await saveMeta();
++    toast('🌶️ ¡Tus logros de ' + country + ' están listos!');
++    buildNav();
++    selectCat('local');
++    refreshHeader();
++  } catch {
++    st.textContent = 'No pude generar los logros ahora 😅 probá de nuevo.';
++  }
++}
++
++function regenLocal() {
++  if (confirm('¿Generar de nuevo tus logros locales? Se reemplazan los actuales.')) {
++    META.localPack = null;
++    rebuildDynamic(META);
++    selectCat('local');
++  }
++}
++
++/* ============================ TOKENS UI ============================ */
++async function openTokensPanel() {
++  const m = document.getElementById('modal');
++  const customAchs = await loadCustomAchievements(uid());
++  const rows = customAchs.map((a) => `
++    <div style="display:flex;align-items:center;gap:10px;padding:10px 12px;background:#fff;border-radius:12px;border:1.5px solid var(--line);margin-bottom:8px">
++      <span style="font-size:26px">${a.emoji}</span>
++      <div style="flex:1">
++        <b style="font-family:'Fredoka';font-size:14px">${a.name}</b>
++        <span style="display:block;font-size:11px;color:var(--muted)">${a.unit}</span>
++      </div>
++      <button class="icon-btn" type="button" data-action="delete-custom-ach" data-ach-id="${a.id}" style="padding:6px 10px;font-size:12px;color:var(--coral)">🗑</button>
++    </div>`).join('');
++
++  m.innerHTML = `<div class="mhead"><button class="x" type="button" data-action="close-modal">✕</button>
++    <div class="e">🪙</div><h3>Mis Tokens</h3>
++    <p>Ganás tokens desbloqueando niveles · gastás tokens creando logros propios</p></div>
++    <div class="mbody">
++      <div style="background:linear-gradient(135deg,var(--coral),var(--magenta));border-radius:16px;padding:18px 20px;color:#fff;display:flex;align-items:center;justify-content:space-between;margin-bottom:18px">
++        <div>
++          <div style="font-size:13px;opacity:.85;font-weight:600">Saldo actual</div>
++          <div style="font-size:36px;font-family:'Fredoka';font-weight:700">🪙 ${TOKEN_BALANCE}</div>
++        </div>
++        <div style="font-size:12px;opacity:.8;text-align:right;line-height:1.6">
++          <b>+${TOKENS_PER_LEVEL}</b> por nivel desbloqueado<br>
++          <b>-${TOKEN_COST_CUSTOM_ACH}</b> por logro personalizado
++        </div>
++      </div>
++
++      <div class="seg">Crear logro personalizado · cuesta ${TOKEN_COST_CUSTOM_ACH} tokens</div>
++      ${TOKEN_BALANCE < TOKEN_COST_CUSTOM_ACH ? `<div class="banner">Necesitás al menos ${TOKEN_COST_CUSTOM_ACH} tokens. ¡Seguí desbloqueando niveles!</div>` : ''}
++      <div style="display:flex;flex-direction:column;gap:10px;margin-bottom:16px">
++        <label class="fld" style="margin:0">Nombre del logro
++          <input id="caName" placeholder="Ej: Heladero Gourmet" style="display:block;width:100%;margin-top:6px;padding:11px 13px;border:1.5px solid var(--line);border-radius:11px;font-size:15px;background:#fff;color:var(--ink)">
++        </label>
++        <div style="display:flex;gap:10px">
++          <label class="fld" style="margin:0;flex:0 0 80px">Emoji
++            <input id="caEmoji" placeholder="🏆" maxlength="2" style="display:block;width:100%;margin-top:6px;padding:11px 13px;border:1.5px solid var(--line);border-radius:11px;font-size:22px;background:#fff;text-align:center">
++          </label>
++          <label class="fld" style="margin:0;flex:1">Qué coleccionás (unit)
++            <input id="caUnit" placeholder="ej: lugares visitados" style="display:block;width:100%;margin-top:6px;padding:11px 13px;border:1.5px solid var(--line);border-radius:11px;font-size:15px;background:#fff;color:var(--ink)">
++          </label>
++        </div>
++        <label class="fld" style="margin:0">Metas (separadas por coma)
++          <input id="caTiers" placeholder="3, 6, 12" style="display:block;width:100%;margin-top:6px;padding:11px 13px;border:1.5px solid var(--line);border-radius:11px;font-size:15px;background:#fff;color:var(--ink)">
++        </label>
++        <button class="btn-primary" type="button" data-action="create-custom-ach" ${TOKEN_BALANCE < TOKEN_COST_CUSTOM_ACH ? 'disabled style="opacity:.5;cursor:not-allowed"' : ''}>
++          ✨ Crear logro (-${TOKEN_COST_CUSTOM_ACH} tokens)
++        </button>
++        <div id="caStatus" style="font-size:12.5px;color:var(--muted);text-align:center;min-height:16px"></div>
++      </div>
++
++      ${customAchs.length ? `<div class="seg">Tus logros personalizados (${customAchs.length})</div>${rows}` : ''}
++    </div>`;
++  document.getElementById('overlay').classList.remove('hidden');
++}
++
++async function createCustomAch() {
++  const name = (document.getElementById('caName').value || '').trim();
++  const emoji = (document.getElementById('caEmoji').value || '').trim() || '⭐';
++  const unit = (document.getElementById('caUnit').value || '').trim();
++  const tiersRaw = (document.getElementById('caTiers').value || '').trim();
++  const st = document.getElementById('caStatus');
++  if (!name || !unit) { st.textContent = 'Completá nombre y qué coleccionás.'; return; }
++  const tiers = tiersRaw.split(',').map((x) => parseInt(x.trim())).filter((n) => n > 0).slice(0, 4);
++  if (!tiers.length) { st.textContent = 'Poné al menos una meta (ej: 3, 6, 12).'; return; }
++  const ok = await spendTokens(TOKEN_COST_CUSTOM_ACH, `Logro personalizado: ${name}`);
++  if (!ok) { st.textContent = 'No tenés suficientes tokens.'; return; }
++  const id = 'custom_' + Date.now();
++  const ach = { id, name, emoji, unit, t: tiers, catId: 'mis-logros', catName: 'Mis Logros', custom: true };
++  await saveCustomAchievement(uid(), ach);
++  toast(`✨ ¡Logro "${name}" creado!`);
++  openTokensPanel();
++}
++
++async function deleteCustomAch(achId) {
++  if (!confirm('¿Eliminar este logro personalizado?')) return;
++  await deleteCustomAchievement(uid(), achId);
++  toast('Logro eliminado');
++  openTokensPanel();
++}
++
++/* ============================ LUGARES ============================ */
++function addVisit(kind, name, by) {
++  const k = kind === 'pais' ? 'pais' : 'prov';
++  if (!name) return false;
++  if (META.visits[k][name]) {
++    if (by === 'gps') META.visits[k][name].by = 'gps';
++    return false;
++  }
++  META.visits[k][name] = { by, photo: false, ts: Date.now() };
++  return true;
++}
++
++async function removeVisit(kind, name) {
++  const k = kind === 'pais' ? 'pais' : 'prov';
++  if (META.visits[k][name]) {
++    if (META.visits[k][name].photo) await deleteVisitPhotoDoc(uid(), k, name);
++    delete META.visits[k][name];
++    await saveMeta();
++    afterPlaces();
++  }
++}
++
++function afterPlaces() {
++  refreshHeader();
++  buildNav();
++  if (CURCAT) selectCat(CURCAT);
++}
++
++async function openPlaces(tab) {
++  PTAB = tab || PTAB;
++  const m = document.getElementById('modal');
++  m.innerHTML = `<div class="mhead"><button class="x" type="button" data-action="close-modal">✕</button>
++    <div class="e">🗺️</div><h3>Lugares visitados</h3><p>desbloqueá cada lugar por foto o por GPS</p>
++    <div class="tabs" style="margin:12px 0 0">
++      <button type="button" id="ptab-prov" class="${PTAB === 'prov' ? 'on' : ''}" data-action="places" data-tab="prov">Provincias 🇦🇷</button>
++      <button type="button" id="ptab-pais" class="${PTAB === 'pais' ? 'on' : ''}" data-action="places" data-tab="pais">Países 🌎</button>
++    </div></div>
++    <div class="mbody" id="mbody"></div>`;
++  const b = document.getElementById('mbody');
++  if (PTAB === 'prov') await renderProvincias(b);
++  else await renderPaises(b);
++  document.getElementById('overlay').classList.remove('hidden');
++}
++
++async function renderProvincias(b) {
++  const got = Object.keys(META.visits.prov).length;
++  b.innerHTML = `<div class="banner" style="margin:0 0 12px">Visitaste <b>${got}</b> de <b>24</b> provincias. Tocá una para marcarla.</div><div class="grid" id="pgrid"></div>`;
++  const grid = document.getElementById('pgrid');
++  for (const name of PROVINCIAS) {
++    const v = META.visits.prov[name];
++    const photo = v && v.photo ? await getVisitPhoto(uid(), 'prov', name) : '';
++    grid.appendChild(placeSlot('prov', name, v, photo));
++  }
++}
++
++async function renderPaises(b) {
++  const got = Object.keys(META.visits.pais).length;
++  const opts = PAISES_COMUNES.map((p) => `<option value="${p}">`).join('');
++  b.innerHTML = `<div class="banner" style="margin:0 0 12px">Sumaste <b>${got}</b> país(es). Agregá los que ya conocés.</div>
++    <div style="display:flex;gap:8px;margin-bottom:14px">
++      <input id="paisInput" list="paisList" placeholder="Ej: Brasil" style="flex:1;padding:11px 13px;border:1.5px solid var(--line);border-radius:11px;font-size:15px">
++      <datalist id="paisList">${opts}</datalist>
++      <button class="btn-primary" type="button" data-action="add-pais" style="width:auto;margin:0;padding:0 16px">Agregar</button>
++    </div>
++    <div class="grid" id="pgrid"></div>`;
++  const grid = document.getElementById('pgrid');
++  const names = Object.keys(META.visits.pais).sort();
++  if (!names.length)
++    grid.innerHTML = '<div style="grid-column:1/-1;color:var(--muted);font-size:13.5px;text-align:center;padding:10px">Todavía no agregaste países.</div>';
++  for (const name of names) {
++    const v = META.visits.pais[name];
++    const photo = v.photo ? await getVisitPhoto(uid(), 'pais', name) : '';
++    grid.appendChild(placeSlot('pais', name, v, photo));
++  }
++}
++
++function placeSlot(kind, name, v, photo) {
++  const el = document.createElement('div');
++  el.className = 'slot' + (v ? ' done' : '') + (photo ? ' has-art' : '');
++  el.style.setProperty('--a', Math.random() * 360 + 'deg');
++  if (photo) el.style.setProperty('--art', `url(${photo})`);
++  const how = v ? (v.by === 'gps' ? '📍 por GPS' : v.by === 'foto' ? '📷 con foto' : '✓ visitada') : 'no visitada';
++  const safe = name.replace(/'/g, "\\'");
++  el.innerHTML = `
++    <div class="lock">${v ? '✨' : '🔒'}</div>
++    <div class="face">${photo ? '' : kind === 'prov' ? '📍' : '🌎'}</div>
++    <div class="nm">${name}</div>
++    <div class="ds" style="min-height:16px;color:${v ? 'var(--leaf)' : 'var(--muted)'};font-weight:600">${how}</div>
++    <div style="display:flex;gap:6px;margin-top:8px">
++      <label class="icon-btn" style="flex:1;justify-content:center;padding:7px;cursor:pointer">📷<input type="file" accept="image/*" data-input="visit-photo" data-kind="${kind}" data-name="${safe}" style="display:none"></label>
++      ${v ? `<button class="icon-btn" type="button" data-action="remove-visit" data-kind="${kind}" data-name="${safe}" style="padding:7px 10px">🗑</button>` : `<button class="icon-btn" type="button" data-action="mark-visit" data-kind="${kind}" data-name="${safe}" style="padding:7px 10px">✓</button>`}
++    </div>`;
++  return el;
++}
++
++async function markVisit(kind, name) {
++  if (addVisit(kind, name, 'manual')) {
++    await saveMeta();
++    toast('✓ ¡' + name + ' marcada!');
++    afterPlaces();
++    openPlaces(PTAB);
++  }
++}
++
++async function addPais() {
++  const inp = document.getElementById('paisInput');
++  const name = (inp.value || '').trim();
++  if (!name) return;
++  if (addVisit('pais', name, 'manual')) {
++    await saveMeta();
++    toast('🌎 ¡' + name + ' agregado!');
++    afterPlaces();
++  }
++  inp.value = '';
++  openPlaces('pais');
++}
++
++async function visitPhoto(file, kind, name) {
++  const dataUrl = await resize(file, 500, 0.65);
++  const uploaded = await uploadVisitPhoto(uid(), kind, name, dataUrl);
++  await saveVisitPhoto(uid(), kind, name, uploaded.url, uploaded.path);
++  const k = kind === 'pais' ? 'pais' : 'prov';
++  if (!META.visits[k][name]) addVisit(kind, name, 'foto');
++  META.visits[k][name].photo = true;
++  if (META.visits[k][name].by === 'manual') META.visits[k][name].by = 'foto';
++  await saveMeta();
++  toast('📷 ¡' + name + ' con foto!');
++  afterPlaces();
++  openPlaces(PTAB);
++}
++
++function toast(t) {
++  const e = document.getElementById('toast');
++  e.textContent = t;
++  e.classList.add('show');
++  clearTimeout(toastT);
++  toastT = setTimeout(() => e.classList.remove('show'), 2800);
++}
++
++/* ============================ EVENTOS ============================ */
++function bindEvents() {
++  document.getElementById('tab-login').onclick = () => switchTab('login');
++  document.getElementById('tab-reg').onclick = () => switchTab('reg');
++  document.getElementById('submit').onclick = () => doAuth();
++  document.getElementById('password').onkeydown = (e) => {
++    if (e.key === 'Enter') doAuth();
++  };
++
++  document.getElementById('overlay').onclick = (e) => {
++    if (e.target.id === 'overlay') closeModal();
++  };
++
++  document.body.addEventListener('click', (e) => {
++    const btn = e.target.closest('[data-action]');
++    if (!btn) return;
++    const action = btn.dataset.action;
++    if (action === 'logout') logout();
++    if (action === 'drawer-open') openDrawer();
++    if (action === 'drawer-close') closeDrawer();
++    if (action === 'send-chat') sendChat();
++    if (action === 'today') openToday();
++    if (action === 'places') {
++      e.preventDefault();
++      openPlaces(btn.dataset.tab || 'prov');
++    }
++    if (action === 'close-modal') closeModal();
++    if (action === 'detect-location') detectLocation();
++    if (action === 'gen-reto') genReto();
++    if (action === 'claim') claimContext(btn.dataset.base);
++    if (action === 'gen-local') genLocalPack();
++    if (action === 'regen-local') regenLocal();
++    if (action === 'verify-photo') verifyPhoto();
++    if (action === 'remove-proof') removeProof(Number(btn.dataset.index));
++    if (action === 'mark-visit') markVisit(btn.dataset.kind, btn.dataset.name);
++    if (action === 'remove-visit') removeVisit(btn.dataset.kind, btn.dataset.name);
++    if (action === 'add-pais') addPais();
++    if (action === 'open-tokens') openTokensPanel();
++    if (action === 'create-custom-ach') createCustomAch();
++    if (action === 'delete-custom-ach') deleteCustomAch(btn.dataset.achId);
++  });
++
++  document.querySelectorAll('[data-quick]').forEach((b) => {
++    b.onclick = () => sendChat(b.dataset.quick);
++  });
++
++  document.getElementById('chatInput').onkeydown = (e) => {
++    if (e.key === 'Enter') sendChat();
++  };
++
++  document.body.addEventListener('change', async (e) => {
++    const input = e.target;
++    if (!input.dataset.input) return;
++    if (input.dataset.input === 'proof' && input.files[0]) await uploadProof(input.files[0]);
++    if (input.dataset.input === 'art' && input.files[0]) await uploadArt(input.files[0]);
++    if (input.dataset.input === 'spotify') await importSpotify([...input.files]);
++    if (input.dataset.input === 'visit-photo' && input.files[0])
++      await visitPhoto(input.files[0], input.dataset.kind, input.dataset.name);
++    if (input.type === 'file') input.value = '';
++  });
++}
++
++/* ============================ INIT ============================ */
++bindEvents();
++switchTab('login');
++
++if (!isFirebaseConfigured()) {
++  const note = document.getElementById('authNote');
++  if (note) note.innerHTML = '⚠️ <b>Firebase no configurado.</b> Completá <code>js/firebase-config.js</code> con tus credenciales para poder registrarte e iniciar sesión.';
++}
++
++watchAuth(async (user) => {
++  if (user) await enter(user);
++  else if (currentUser) {
++    currentUser = null;
++    document.getElementById('main').classList.add('hidden');
++    document.getElementById('auth').classList.remove('hidden');
++  }
++});
+diff --git a/js/data.js b/js/data.js
+new file mode 100644
+index 0000000..f7d4a03
+--- /dev/null
++++ b/js/data.js
+@@ -0,0 +1,303 @@
++/** Categorías y logros base del álbum */
++export const CATS=[
++ {id:'personajes',name:'Personajes',emoji:'🧑‍🤝‍🧑',ach:[
++   {id:'pelada',name:'La Pelada',emoji:'🧑‍🦲',unit:'pelados distintos',t:[5,10,20]},
++   {id:'vikingo',name:'Vikingo Friend',emoji:'🧔',unit:'barbudos épicos',t:[5,10,20]},
++   {id:'bigoton',name:'Bigotón',emoji:'👨',unit:'bigotes legendarios',t:[3,6,12]},
++   {id:'pelirrojo',name:'Pelirrojo Salvaje',emoji:'🦰',unit:'pelirrojos',t:[3,6,10]},
++   {id:'altisimo',name:'Altísimo',emoji:'🦒',unit:'personas de +1,90 m',t:[2,4,6]},
++   {id:'gemelos',name:'Visión Doble',emoji:'👯',unit:'pares de gemelos',t:[1,2,3]},
++   {id:'sombrero',name:'Cabeza con Estilo',emoji:'🎩',unit:'sombreros únicos',t:[3,6,12]},
++ ]},
++ {id:'comilon',name:'Comilón',emoji:'🍔',ach:[
++   {id:'golozo',name:'Golozo',emoji:'🍟',unit:'locales de comida distintos',t:[5,10,20]},
++   {id:'chori',name:'Comida Callejera',emoji:'🌭',unit:'puestos de comida callejera distintos (chori, hot dog, taco, kebab...)',t:[3,6,12]},
++   {id:'heladero',name:'Heladero',emoji:'🍦',unit:'heladerías distintas',t:[3,6,12]},
++   {id:'cafe',name:'Café del Día',emoji:'☕',unit:'cafeterías diferentes',t:[3,7,15]},
++   {id:'pizza',name:'Pizzero',emoji:'🍕',unit:'pizzerías distintas',t:[3,6,12]},
++   {id:'empanada',name:'Bocados de Masa',emoji:'🥟',unit:'bocados rellenos distintos (empanada, dumpling, samosa...)',t:[5,10,20]},
++   {id:'picante',name:'Boca de Fuego',emoji:'🌶️',unit:'comidas picantes brutales',t:[1,3,5]},
++ ]},
++ {id:'buenostiempos',name:'Buenos Tiempos',emoji:'🎢',ach:[
++   {id:'montania',name:'Vuelta y Vuelta',emoji:'🎢',unit:'parques, ferias o kermeses con juegos',t:[3,5,10]},
++   {id:'bowling',name:'Bowling Night',emoji:'🎳',unit:'partidas de bowling',t:[1,3,6]},
++   {id:'karaoke',name:'Karaoke King',emoji:'🎤',unit:'noches de karaoke',t:[1,3,5]},
++   {id:'escape',name:'Escapista',emoji:'🗝️',unit:'escape rooms resueltos',t:[1,3,5]},
++   {id:'pool',name:'Pool Shark',emoji:'🎱',unit:'partidas de pool ganadas',t:[1,3,6]},
++   {id:'arcade',name:'Modo Arcade',emoji:'🕹️',unit:'fichines o arcades distintos',t:[1,3,6]},
++   {id:'fiesta',name:'Modo Fiesta',emoji:'🥳',unit:'fiestas temáticas o disfraces',t:[1,3,6]},
++ ]},
++ {id:'naturaleza',name:'Naturaleza',emoji:'🌿',ach:[
++   {id:'amanecer',name:'Madrugador',emoji:'🌅',unit:'amaneceres',t:[1,3,7]},
++   {id:'atardecer',name:'Atardecer Mágico',emoji:'🌇',unit:'atardeceres de película',t:[1,5,12]},
++   {id:'estrellas',name:'Cielo Estrellado',emoji:'🌌',unit:'cielos estrellados',t:[1,3,5]},
++   {id:'lluvia',name:'Bajo la Lluvia',emoji:'🌧️',unit:'fotos bajo la lluvia',t:[1,3,5]},
++   {id:'cascada',name:'Cazacascadas',emoji:'💧',unit:'cascadas distintas',t:[1,3,6]},
++   {id:'arcoiris',name:'Tras el Arcoíris',emoji:'🌈',unit:'arcoíris',t:[1,2,3]},
++   {id:'bosque',name:'Pulmón Verde',emoji:'🌲',unit:'bosques distintos',t:[1,3,6]},
++ ]},
++ {id:'cumbres',name:'Cumbres',emoji:'⛰️',ach:[
++   {id:'cima',name:'A la Cima',emoji:'🏔️',unit:'cumbres conquistadas',t:[1,3,6]},
++   {id:'mirador',name:'Mirador',emoji:'🔭',unit:'miradores con vista épica',t:[1,3,7]},
++   {id:'sendero',name:'Andariego',emoji:'🥾',unit:'senderos recorridos',t:[1,3,7]},
++   {id:'acampe',name:'Carpa al Hombro',emoji:'⛺',unit:'acampes al aire libre',t:[1,3,6]},
++   {id:'escalada',name:'Modo Spider',emoji:'🧗',unit:'paredes de escalada',t:[1,2,4]},
++   {id:'gruta',name:'Espeleólogo',emoji:'🕳️',unit:'cuevas o grutas',t:[1,2,4]},
++   {id:'panoramica',name:'Vista de Pájaro',emoji:'🚁',unit:'panorámicas desde altura',t:[1,3,6]},
++ ]},
++ {id:'animales',name:'Animales',emoji:'🐾',ach:[
++   {id:'gatuno',name:'Gatuno',emoji:'🐱',unit:'gatos callejeros distintos',t:[5,10,20]},
++   {id:'perruno',name:'Perruno',emoji:'🐶',unit:'perros distintos',t:[5,10,20]},
++   {id:'aves',name:'Pajarólogo',emoji:'🦜',unit:'aves distintas',t:[5,10,20]},
++   {id:'granjero',name:'Granjero',emoji:'🐄',unit:'animales de granja',t:[3,6,10]},
++   {id:'salvaje',name:'Modo Safari',emoji:'🦊',unit:'animales salvajes en libertad',t:[1,3,6]},
++   {id:'bicho',name:'Bichólogo',emoji:'🐞',unit:'insectos curiosos',t:[3,6,12]},
++   {id:'acuatico',name:'Mundo Marino',emoji:'🐠',unit:'animales acuáticos',t:[1,3,6]},
++ ]},
++ {id:'viajero',name:'Viajero',emoji:'🧳',ach:[
++   {id:'provincias',name:'Provinciano',emoji:'🗺️',unit:'provincias visitadas',t:[3,8,16,24],place:'prov'},
++   {id:'frontera',name:'Sin Fronteras',emoji:'🛂',unit:'países visitados',t:[1,3,7,15],place:'pais'},
++   {id:'cartel',name:'Bienvenido a...',emoji:'🪧',unit:'carteles de bienvenida de pueblos',t:[3,6,12]},
++   {id:'ruta',name:'Ruta Mítica',emoji:'🛣️',unit:'rutas legendarias',t:[1,3,6]},
++   {id:'pueblo',name:'Pueblo con Encanto',emoji:'🏘️',unit:'pueblos pintorescos',t:[3,6,12]},
++   {id:'aeropuerto',name:'Despegue',emoji:'✈️',unit:'aeropuertos',t:[1,3,6]},
++   {id:'terminal',name:'Trotamundos',emoji:'🚌',unit:'terminales o estaciones',t:[1,3,7]},
++ ]},
++ {id:'urbano',name:'Urbano',emoji:'🏙️',ach:[
++   {id:'grafiti',name:'Grafiti Hunter',emoji:'🎨',unit:'murales o grafitis distintos',t:[5,10,20]},
++   {id:'estatua',name:'Monumental',emoji:'🗿',unit:'monumentos o estatuas',t:[3,6,12]},
++   {id:'puente',name:'Puentero',emoji:'🌉',unit:'puentes distintos',t:[3,6,10]},
++   {id:'plaza',name:'De Plaza en Plaza',emoji:'🌳',unit:'plazas distintas',t:[3,6,12]},
++   {id:'rascacielos',name:'Mirá Arriba',emoji:'🏢',unit:'edificios imponentes',t:[3,6,12]},
++   {id:'feria',name:'Feriante',emoji:'🛍️',unit:'ferias recorridas',t:[1,3,6]},
++   {id:'transporte',name:'Pasajero Raro',emoji:'🚋',unit:'transportes poco comunes',t:[1,3,6]},
++ ]},
++ {id:'raro',name:'Gourmet Raro',emoji:'😋',ach:[
++   {id:'rara',name:'Paladar Valiente',emoji:'🍢',unit:'comidas raras que nunca probaste',t:[1,3,7]},
++   {id:'insectof',name:'Bichero',emoji:'🦗',unit:'insectos comestibles',t:[1,2,3]},
++   {id:'exotica',name:'Fruta Exótica',emoji:'🥭',unit:'frutas desconocidas',t:[1,3,7]},
++   {id:'fusion',name:'Choque de Sabores',emoji:'🍣',unit:'platos de otra cultura',t:[1,3,7]},
++   {id:'extremo',name:'Desafío Extremo',emoji:'🥵',unit:'desafíos de comida (XL, picante...)',t:[1,2,4]},
++   {id:'tragoraro',name:'Trago Raro',emoji:'🍹',unit:'bebidas exóticas',t:[1,3,6]},
++   {id:'postreloco',name:'Postre Loco',emoji:'🍧',unit:'postres extravagantes',t:[1,3,6]},
++ ]},
++ {id:'musica',name:'Música',emoji:'🎵',ach:[
++   {id:'recital',name:'Recital',emoji:'🎸',unit:'shows en vivo',t:[1,3,7]},
++   {id:'festival',name:'Festivalero',emoji:'🎪',unit:'festivales',t:[1,2,5]},
++   {id:'vinilo',name:'Coleccionista',emoji:'💿',unit:'vinilos conseguidos',t:[1,3,6]},
++   {id:'callejero',name:'Música Callejera',emoji:'🎷',unit:'músicos callejeros distintos',t:[1,3,6]},
++   {id:'instrumento',name:'Manos Musicales',emoji:'🎹',unit:'instrumentos que probaste',t:[1,3,5]},
++   {id:'jam',name:'Jam Session',emoji:'🥁',unit:'jams o peñas',t:[1,2,4]},
++   {id:'cantar',name:'Voz de Oro',emoji:'🎙️',unit:'canciones cantadas en público',t:[1,3,6]},
++ ]},
++ {id:'deporte',name:'Deportivo',emoji:'🏟️',ach:[
++   {id:'cancha',name:'Hincha',emoji:'⚽',unit:'partidos en cancha',t:[1,3,6]},
++   {id:'corrida',name:'Maratonista',emoji:'🏃',unit:'corridas completadas',t:[1,3,6]},
++   {id:'nuevo',name:'Polideportivo',emoji:'🏓',unit:'deportes nuevos probados',t:[1,3,7]},
++   {id:'bici',name:'Pedalero',emoji:'🚴',unit:'rutas en bici',t:[1,3,6]},
++   {id:'tabla',name:'Sobre la Tabla',emoji:'🛹',unit:'deportes con tabla (skate, surf...)',t:[1,2,4]},
++   {id:'gym',name:'Fierrero',emoji:'💪',unit:'semanas seguidas entrenando',t:[1,4,12]},
++   {id:'pileta',name:'Un Chapuzón',emoji:'🏊',unit:'lugares donde te diste un chapuzón (mar, río, lago, pile...)',t:[1,3,6]},
++ ]},
++ {id:'agua',name:'Acuático',emoji:'🌊',ach:[
++   {id:'mar',name:'Al Mar',emoji:'🌊',unit:'mares u océanos distintos',t:[1,3,5]},
++   {id:'rio',name:'Río Cristalino',emoji:'🏞️',unit:'ríos distintos',t:[1,3,7]},
++   {id:'lago',name:'Lago de Montaña',emoji:'🛶',unit:'lagos o lagunas',t:[1,3,7]},
++   {id:'termas',name:'Aguas Termales',emoji:'♨️',unit:'termas',t:[1,2,4]},
++   {id:'barco',name:'Marinero',emoji:'⛵',unit:'paseos en barco',t:[1,3,6]},
++   {id:'buceo',name:'Bajo el Agua',emoji:'🤿',unit:'inmersiones (snorkel o buceo)',t:[1,2,4]},
++   {id:'cascadabanio',name:'Salto de Agua',emoji:'🚿',unit:'baños bajo cascada',t:[1,2,4]},
++ ]},
++ {id:'social',name:'Social',emoji:'🤝',ach:[
++   {id:'conocer',name:'Match de Almas',emoji:'🫂',unit:'personas nuevas que conociste',t:[5,10,20]},
++   {id:'mesa',name:'Mesa Larga',emoji:'🍻',unit:'juntas de +10 personas',t:[1,3,6]},
++   {id:'brindis',name:'Brindis',emoji:'🥂',unit:'brindis épicos',t:[1,5,12]},
++   {id:'reencuentro',name:'Reencuentro',emoji:'🥹',unit:'reencuentros tras años',t:[1,2,4]},
++   {id:'baile',name:'Pista de Baile',emoji:'💃',unit:'noches de baile',t:[1,3,7]},
++   {id:'viajegrupo',name:'En Banda',emoji:'🚐',unit:'viajes con amigos',t:[1,3,6]},
++   {id:'cumple',name:'Soplá las Velitas',emoji:'🎉',unit:'cumpleaños festejados',t:[1,3,7]},
++ ]},
++ {id:'creativo',name:'Creativo',emoji:'🎨',ach:[
++   {id:'obra',name:'Artista',emoji:'🖌️',unit:'obras creadas (dibujo, pintura...)',t:[1,3,7]},
++   {id:'cocinar',name:'Chef Casero',emoji:'👨‍🍳',unit:'recetas hechas desde cero',t:[1,5,12]},
++   {id:'diy',name:'Hágalo Usted Mismo',emoji:'🔧',unit:'cosas que construiste o reparaste',t:[1,3,7]},
++   {id:'fotoart',name:'Ojo Fotográfico',emoji:'📷',unit:'fotos artísticas tuyas',t:[3,7,15]},
++   {id:'escribir',name:'Pluma',emoji:'✍️',unit:'textos o poemas escritos',t:[1,3,7]},
++   {id:'componer',name:'Compositor',emoji:'🎼',unit:'canciones o melodías creadas',t:[1,2,5]},
++   {id:'huerta',name:'Mano Verde',emoji:'🪴',unit:'plantas que cultivaste',t:[1,3,7]},
++ ]},
++ {id:'nocturno',name:'Nocturno',emoji:'🌙',ach:[
++   {id:'trasnoche',name:'Trasnoche',emoji:'🌃',unit:'amaneceres después de salir',t:[1,3,6]},
++   {id:'fogata',name:'Fogón',emoji:'🔥',unit:'fogatas con amigos',t:[1,3,6]},
++   {id:'luna',name:'Lunática',emoji:'🌕',unit:'lunas llenas fotografiadas',t:[1,3,7]},
++   {id:'noche',name:'Vida Nocturna',emoji:'🌙',unit:'salidas nocturnas distintas',t:[1,5,12]},
++   {id:'luces',name:'Ciudad de Luces',emoji:'🏙️',unit:'paisajes urbanos de noche',t:[1,3,7]},
++   {id:'cielo',name:'Caza Estrellas',emoji:'☄️',unit:'fenómenos del cielo (cometas, lluvias...)',t:[1,2,3]},
++   {id:'caminata',name:'Aventura Nocturna',emoji:'🔦',unit:'caminatas nocturnas',t:[1,3,6]},
++ ]},
++ {id:'coleccion',name:'Coleccionista',emoji:'🧲',ach:[
++   {id:'imanes',name:'Imán del Mundo',emoji:'🧲',unit:'imanes de distintos lugares',t:[5,10,20]},
++   {id:'monedas',name:'Cambista',emoji:'🪙',unit:'monedas distintas',t:[5,10,20]},
++   {id:'postales',name:'Postalero',emoji:'✉️',unit:'postales',t:[3,6,12]},
++   {id:'llaveros',name:'Llavero',emoji:'🔑',unit:'llaveros de viaje',t:[3,6,12]},
++   {id:'entradas',name:'Ticketero',emoji:'🎟️',unit:'entradas guardadas',t:[3,7,15]},
++   {id:'banderas',name:'Banderas',emoji:'🚩',unit:'banderas distintas fotografiadas',t:[3,6,12]},
++   {id:'souvenir',name:'Souvenirólogo',emoji:'📜',unit:'souvenirs de viaje',t:[1,3,7]},
++ ]},
++ {id:'adrenalina',name:'Adrenalina',emoji:'😱',ach:[
++   {id:'altura',name:'Sin Miedo',emoji:'🪂',unit:'saltos o tirolesas',t:[1,2,4]},
++   {id:'velocidad',name:'Velocista',emoji:'🏎️',unit:'carreras de go-karts',t:[1,3,6]},
++   {id:'miedo',name:'Valiente',emoji:'😨',unit:'miedos vencidos',t:[1,3,7]},
++   {id:'loopings',name:'Loopings',emoji:'🎢',unit:'montañas rusas extremas',t:[1,3,6]},
++   {id:'rapel',name:'Al Vacío',emoji:'🧗',unit:'rapel o tirolesas largas',t:[1,2,4]},
++   {id:'rafting',name:'Aguas Bravas',emoji:'🛶',unit:'rápidos de río',t:[1,2,4]},
++   {id:'caidalibre',name:'Caída Libre',emoji:'🪂',unit:'saltos extremos',t:[1,2,3]},
++ ]},
++ {id:'estaciones',name:'Estaciones',emoji:'🍂',ach:[
++   {id:'otonio',name:'Otoño',emoji:'🍂',unit:'fotos otoñales',t:[1,3,5]},
++   {id:'nieve',name:'Nevado',emoji:'❄️',unit:'días de nieve',t:[1,3,5]},
++   {id:'verano',name:'Verano Pleno',emoji:'🏖️',unit:'días de playa o pile',t:[1,5,12]},
++   {id:'flor',name:'Florecer',emoji:'🌸',unit:'campos o jardines florecidos',t:[1,3,6]},
++   {id:'tormenta',name:'Cazatormentas',emoji:'⛈️',unit:'tormentas espectaculares',t:[1,2,4]},
++   {id:'niebla',name:'Entre la Niebla',emoji:'🌫️',unit:'paisajes con niebla',t:[1,2,4]},
++   {id:'hielo',name:'Congelado',emoji:'🧊',unit:'hielo o escarcha',t:[1,2,4]},
++ ]},
++ {id:'curioso',name:'Curiosidades',emoji:'🔍',ach:[
++   {id:'gigante',name:'Cosa Gigante',emoji:'🦕',unit:'cosas absurdamente grandes',t:[1,3,7]},
++   {id:'puertas',name:'Puertólogo',emoji:'🚪',unit:'puertas hermosas',t:[3,6,12]},
++   {id:'reloj',name:'Relojero',emoji:'🕰️',unit:'relojes antiguos o de torre',t:[1,3,6]},
++   {id:'cartelroto',name:'Cartel con Error',emoji:'🔤',unit:'carteles con errores graciosos',t:[3,6,12]},
++   {id:'rareza',name:'Qué Raro',emoji:'🤨',unit:'cosas rarísimas que viste',t:[1,5,12]},
++   {id:'simetria',name:'Ojo Simétrico',emoji:'🔳',unit:'fotos perfectamente simétricas',t:[1,3,7]},
++   {id:'detalle',name:'Detective Urbano',emoji:'🔎',unit:'placas o detalles ocultos',t:[3,6,12]},
++ ]},
++ {id:'dulce',name:'Dulces',emoji:'🍩',ach:[
++   {id:'alfajor',name:'Dulce Icónico',emoji:'🍪',unit:'dulces o galletas típicas distintas (alfajor, macaron, cookie...)',t:[5,10,20]},
++   {id:'torta',name:'Tortero',emoji:'🎂',unit:'tortas épicas',t:[1,3,6]},
++   {id:'regional',name:'Dulce Regional',emoji:'🍯',unit:'dulces típicos de regiones',t:[3,6,12]},
++   {id:'chocolate',name:'Chocoadicto',emoji:'🍫',unit:'chocolates artesanales',t:[3,6,12]},
++   {id:'factura',name:'De Panadería',emoji:'🥐',unit:'bollería o panes dulces distintos (factura, croissant, donut...)',t:[5,10,20]},
++   {id:'helado2',name:'Goloso Pro',emoji:'🧁',unit:'postres de cafetería distintos',t:[3,7,15]},
++   {id:'churros',name:'Churrómetro',emoji:'🍩',unit:'churros o frituras dulces',t:[1,3,7]},
++ ]},
++ {id:'afectos',name:'Afectos',emoji:'❤️',ach:[
++   {id:'mascota',name:'Mi Compañero',emoji:'🐕',unit:'fotos con tu mascota',t:[1,5,15]},
++   {id:'infancia',name:'Amigo de Siempre',emoji:'👬',unit:'amigos de la infancia reencontrados',t:[1,3,6]},
++   {id:'equipo',name:'La Banda',emoji:'👨‍👩‍👧‍👦',unit:'fotos con tu grupo de siempre',t:[1,5,12]},
++   {id:'familia',name:'Raíces',emoji:'🌳',unit:'fotos con la familia',t:[1,5,15]},
++   {id:'abuelos',name:'Tesoro',emoji:'👵',unit:'momentos con los abuelos',t:[1,3,7]},
++   {id:'carta',name:'Palabras al Corazón',emoji:'💌',unit:'cartas o mensajes lindos',t:[1,3,6]},
++   {id:'abrazo',name:'Abrazo del Alma',emoji:'🤗',unit:'abrazos importantes',t:[1,5,12]},
++ ]},
++ {id:'local',name:'Sabor Local',emoji:'🌶️',dynamic:true,ach:[]},
++ {id:'verificados',name:'Verificados ✔',emoji:'📊',ach:[
++   {id:'sp_plays',name:'Maratón de Audio',emoji:'🎧',data:'spotify',stat:'plays',unit:'reproducciones reales (Spotify)',t:[1000,5000,20000]},
++   {id:'sp_hours',name:'Horas de Música',emoji:'⏱️',data:'spotify',stat:'hours',unit:'horas escuchadas (Spotify)',t:[100,500,2000]},
++   {id:'sp_track',name:'Himno Personal',emoji:'🔁',data:'spotify',stat:'track',unit:'veces que repetiste tu canción top',t:[50,150,500]},
++   {id:'sp_fan',name:'Súper Fan',emoji:'⭐',data:'spotify',stat:'fan',unit:'reproducciones de tu banda #1',t:[200,1000,3000]},
++   {id:'sp_artists',name:'Oído Curioso',emoji:'🌐',data:'spotify',stat:'artists',unit:'artistas distintos escuchados',t:[100,500,1500]},
++ ]},
++ {id:'epicas',name:'Misiones Épicas',emoji:'👑',ach:[
++   {id:'fotoanio',name:'Foto del Año',emoji:'📸',unit:'fotos memorables del año',t:[1,3,5]},
++   {id:'m_cazador',name:'Cazador de Logros',emoji:'🎯',meta:true,t:[10],unit:'logros completados en total'},
++   {id:'m_imparable',name:'Imparable',emoji:'🚀',meta:true,t:[25],unit:'logros completados en total'},
++   {id:'m_leyenda',name:'Leyenda Viva',emoji:'🏆',meta:true,t:[50],unit:'logros completados en total'},
++   {id:'m_mito',name:'Mito Andante',emoji:'👑',meta:true,t:[100],unit:'logros completados en total'},
++   {id:'m_total',name:'Coleccionista Total',emoji:'🗃️',meta:true,t:[200],unit:'logros completados en total'},
++   {id:'m_dios',name:'Dios de los Logros',emoji:'🌟',meta:true,t:[350],unit:'logros completados en total'},
++ ]},
++];
++
++export const TN=['Bronce','Plata','Oro','Platino','Leyenda'];
++export const TITLES=[[0,'Novato'],[10,'Curioso'],[25,'Explorador'],[50,'Aventurero'],[90,'Trotamundos'],[140,'Cazador de Logros'],[210,'Maestro'],[320,'Leyenda Viva']];
++
++/* Provincias argentinas (24) — nombres canónicos para mostrar y para matchear con el GPS */
++export const PROVINCIAS=['Buenos Aires','CABA','Catamarca','Chaco','Chubut','Córdoba','Corrientes','Entre Ríos','Formosa','Jujuy','La Pampa','La Rioja','Mendoza','Misiones','Neuquén','Río Negro','Salta','San Juan','San Luis','Santa Cruz','Santa Fe','Santiago del Estero','Tierra del Fuego','Tucumán'];
++export const PAISES_COMUNES=['Argentina','Brasil','Chile','Uruguay','Paraguay','Bolivia','Perú','Colombia','Ecuador','Venezuela','México','Estados Unidos','Canadá','España','Italia','Francia','Portugal','Alemania','Reino Unido','Países Bajos','Suiza','Grecia','Croacia','Marruecos','Egipto','Sudáfrica','Japón','China','Tailandia','India','Australia','Nueva Zelanda'];
++
++
++export const BASE = {};
++export const TIERS = {};
++export let TOTAL = 0;
++
++let LOCAL_BASE_IDS = [];
++let LOCAL_TIER_IDS = [];
++
++export function buildStaticTiers() {
++  Object.keys(BASE).forEach((k) => delete BASE[k]);
++  Object.keys(TIERS).forEach((k) => {
++    if (!LOCAL_TIER_IDS.includes(k)) delete TIERS[k];
++  });
++  CATS.forEach((c) =>
++    c.ach.forEach((a) => {
++      BASE[a.id] = { ...a, catId: c.id, catName: c.name };
++      a.t.forEach((target, i) => {
++        const id = a.id + '#' + i;
++        TIERS[id] = {
++          id,
++          baseId: a.id,
++          idx: i,
++          target,
++          name: a.name,
++          emoji: a.emoji,
++          unit: a.unit,
++          catId: c.id,
++          catName: c.name,
++          meta: !!a.meta,
++          data: a.data || null,
++          stat: a.stat || null,
++          place: a.place || null,
++          tiers: a.t,
++        };
++      });
++    })
++  );
++  TOTAL = computeTotal();
++}
++
++export function computeTotal() {
++  let n = 0;
++  for (const id in TIERS) {
++    if (!TIERS[id].meta) n++;
++  }
++  return n;
++}
++
++export function achOf(c, meta) {
++  return c.dynamic && meta?.localPack?.items?.length ? meta.localPack.items : c.ach;
++}
++
++export function rebuildDynamic(meta) {
++  LOCAL_TIER_IDS.forEach((id) => delete TIERS[id]);
++  LOCAL_BASE_IDS.forEach((id) => delete BASE[id]);
++  LOCAL_BASE_IDS = [];
++  LOCAL_TIER_IDS = [];
++  const items = meta?.localPack?.items || [];
++  items.forEach((a) => {
++    BASE[a.id] = { ...a, catId: 'local', catName: 'Sabor Local' };
++    LOCAL_BASE_IDS.push(a.id);
++    a.t.forEach((target, i) => {
++      const id = a.id + '#' + i;
++      TIERS[id] = {
++        id,
++        baseId: a.id,
++        idx: i,
++        target,
++        name: a.name,
++        emoji: a.emoji,
++        unit: a.unit,
++        catId: 'local',
++        catName: 'Sabor Local',
++        meta: false,
++        data: null,
++        stat: null,
++        place: null,
++        tiers: a.t,
++      };
++      LOCAL_TIER_IDS.push(id);
++    });
++  });
++  TOTAL = computeTotal();
++}
++
++buildStaticTiers();
+diff --git a/js/firebase-config.js b/js/firebase-config.js
+new file mode 100644
+index 0000000..fc99bca
+--- /dev/null
++++ b/js/firebase-config.js
+@@ -0,0 +1,53 @@
++/**
++ * Configuración de Firebase
++ * ─────────────────────────
++ * 1. Creá un proyecto en https://console.firebase.google.com
++ * 2. Agregá una app Web y copiá el objeto firebaseConfig
++ * 3. Reemplazá los valores TU_* abajo
++ * 4. En Authentication → Sign-in method, activá "Email/Password"
++ * 5. En Firestore → Crear base de datos (modo producción o prueba)
++ * 6. En Storage → Activar y configurar reglas (ver comentario al final)
++ */
++
++export const firebaseConfig = {
++  apiKey: 'AIzaSyBj_93jILLQjUWr6aZfgSQCu61WfBEGtyk',
++  authDomain: 'pepe-guapo.firebaseapp.com',
++  projectId: 'pepe-guapo',
++  storageBucket: 'pepe-guapo.firebasestorage.app',
++  messagingSenderId: '809437871021',
++  appId: '1:809437871021:web:9a3889c81a1c218d2bff24',
++  measurementId: 'G-7MYGESPM5J',
++};
++
++/** URL del proxy/backend para llamadas a IA (opcional). Dejá vacío si no tenés backend. */
++export const AI_API_URL = '';
++
++/**
++ * Reglas sugeridas para Firestore (pegar en Firebase Console → Firestore → Reglas):
++ *
++ * rules_version = '2';
++ * service cloud.firestore {
++ *   match /databases/{database}/documents {
++ *     match /users/{userId}/{document=**} {
++ *       allow read, write: if request.auth != null && request.auth.uid == userId;
++ *     }
++ *   }
++ * }
++ *
++ * Reglas sugeridas para Storage:
++ *
++ * rules_version = '2';
++ * service firebase.storage {
++ *   match /b/{bucket}/o {
++ *     match /users/{userId}/{allPaths=**} {
++ *       allow read, write: if request.auth != null && request.auth.uid == userId;
++ *     }
++ *   }
++ * }
++ */
++
++export function isFirebaseConfigured() {
++  return !Object.values(firebaseConfig).some(
++    (v) => typeof v !== 'string' || v.startsWith('TU_')
++  );
++}
+diff --git a/js/services/auth.js b/js/services/auth.js
+new file mode 100644
+index 0000000..9fa15fa
+--- /dev/null
++++ b/js/services/auth.js
+@@ -0,0 +1,59 @@
++import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js';
++import {
++  getAuth,
++  createUserWithEmailAndPassword,
++  signInWithEmailAndPassword,
++  signOut,
++  updateProfile,
++  onAuthStateChanged,
++} from 'https://www.gstatic.com/firebasejs/11.6.0/firebase-auth.js';
++import { firebaseConfig, isFirebaseConfigured } from '../firebase-config.js';
++
++let app = null;
++let auth = null;
++
++export function getAuthInstance() {
++  if (!isFirebaseConfigured()) return null;
++  if (!auth) {
++    app = initializeApp(firebaseConfig);
++    auth = getAuth(app);
++  }
++  return auth;
++}
++
++export function watchAuth(callback) {
++  const instance = getAuthInstance();
++  if (!instance) {
++    callback(null);
++    return () => {};
++  }
++  return onAuthStateChanged(instance, callback);
++}
++
++export async function registerUser(email, password, displayName) {
++  const instance = getAuthInstance();
++  if (!instance) throw new Error('Firebase no está configurado');
++  const cred = await createUserWithEmailAndPassword(instance, email, password);
++  if (displayName) {
++    await updateProfile(cred.user, { displayName });
++  }
++  return cred.user;
++}
++
++export async function loginUser(email, password) {
++  const instance = getAuthInstance();
++  if (!instance) throw new Error('Firebase no está configurado');
++  const cred = await signInWithEmailAndPassword(instance, email, password);
++  return cred.user;
++}
++
++export async function logoutUser() {
++  const instance = getAuthInstance();
++  if (!instance) return;
++  await signOut(instance);
++}
++
++export function getDisplayName(user) {
++  if (!user) return '';
++  return user.displayName || user.email?.split('@')[0] || 'jugador';
++}
+diff --git a/js/services/firestore.js b/js/services/firestore.js
+new file mode 100644
+index 0000000..5a4f397
+--- /dev/null
++++ b/js/services/firestore.js
+@@ -0,0 +1,198 @@
++import { getApp } from 'https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js';
++import {
++  getFirestore,
++  doc,
++  getDoc,
++  setDoc,
++  getDocs,
++  collection,
++  deleteDoc,
++} from 'https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js';
++import { getAuthInstance } from './auth.js';
++import { isFirebaseConfigured } from '../firebase-config.js';
++import { defaultMeta, normalizeMeta } from '../utils.js';
++
++let db = null;
++
++function getDb() {
++  if (!isFirebaseConfigured()) return null;
++  if (!db) {
++    const auth = getAuthInstance();
++    if (!auth) return null;
++    db = getFirestore(getApp());
++  }
++  return db;
++}
++
++function userRef(uid) {
++  return doc(getDb(), 'users', uid);
++}
++
++function proofsCol(uid) {
++  return collection(getDb(), 'users', uid, 'proofs');
++}
++
++function artworkCol(uid) {
++  return collection(getDb(), 'users', uid, 'artwork');
++}
++
++function visitPhotosCol(uid) {
++  return collection(getDb(), 'users', uid, 'visitPhotos');
++}
++
++/** Carga el progreso y metadatos del usuario desde Firestore */
++export async function loadUserMeta(uid) {
++  const database = getDb();
++  if (!database) return normalizeMeta(null);
++
++  const snap = await getDoc(userRef(uid));
++  if (!snap.exists()) {
++    const meta = defaultMeta();
++    await setDoc(userRef(uid), { ...meta, createdAt: Date.now() });
++    return normalizeMeta(meta);
++  }
++  return normalizeMeta(snap.data());
++}
++
++/** Guarda metadatos de progreso (counts, visits, spotify, localPack, etc.) */
++export async function saveUserMeta(uid, meta) {
++  const database = getDb();
++  if (!database) return;
++  const { counts, hasArt, vcredits, vclaim, places, place, reto, visits, localPack, country, spotify } = meta;
++  await setDoc(
++    userRef(uid),
++    {
++      counts,
++      hasArt,
++      vcredits,
++      vclaim,
++      places,
++      place,
++      reto,
++      visits,
++      localPack,
++      country,
++      spotify,
++      updatedAt: Date.now(),
++    },
++    { merge: true }
++  );
++}
++
++/** URLs y rutas de fotos de prueba para un logro base */
++export async function getProofs(uid, baseId) {
++  const database = getDb();
++  if (!database) return { urls: [], paths: [] };
++  const snap = await getDoc(doc(proofsCol(uid), baseId));
++  if (!snap.exists()) return { urls: [], paths: [] };
++  const data = snap.data();
++  return { urls: data.urls || [], paths: data.paths || [] };
++}
++
++export async function saveProofs(uid, baseId, urls, paths) {
++  const database = getDb();
++  if (!database) return;
++  await setDoc(doc(proofsCol(uid), baseId), { urls, paths: paths || [], updatedAt: Date.now() });
++}
++
++/** Imagen de figurita por nivel */
++export async function getArtwork(uid, tierId) {
++  const database = getDb();
++  if (!database) return '';
++  const snap = await getDoc(doc(artworkCol(uid), tierId));
++  if (!snap.exists()) return '';
++  return snap.data().url || '';
++}
++
++export async function saveArtwork(uid, tierId, url, path) {
++  const database = getDb();
++  if (!database) return;
++  await setDoc(doc(artworkCol(uid), tierId), { url, path, updatedAt: Date.now() });
++}
++
++/** Foto de lugar visitado */
++export async function getVisitPhoto(uid, kind, name) {
++  const database = getDb();
++  if (!database) return '';
++  const docId = `${kind}_${name}`;
++  const snap = await getDoc(doc(visitPhotosCol(uid), docId));
++  if (!snap.exists()) return '';
++  return snap.data().url || '';
++}
++
++export async function saveVisitPhoto(uid, kind, name, url, path) {
++  const database = getDb();
++  if (!database) return;
++  const docId = `${kind}_${name}`;
++  await setDoc(doc(visitPhotosCol(uid), docId), { kind, name, url, path, updatedAt: Date.now() });
++}
++
++export async function deleteVisitPhotoDoc(uid, kind, name) {
++  const database = getDb();
++  if (!database) return;
++  const docId = `${kind}_${name}`;
++  await deleteDoc(doc(visitPhotosCol(uid), docId));
++}
++
++/** Categorías personalizadas guardadas en Firestore (extensible) */
++export async function loadCustomCategories(uid) {
++  const database = getDb();
++  if (!database) return [];
++  const snap = await getDocs(collection(getDb(), 'users', uid, 'categories'));
++  return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
++}
++
++export async function saveCustomCategory(uid, category) {
++  const database = getDb();
++  if (!database) return;
++  await setDoc(doc(getDb(), 'users', uid, 'categories', category.id), category, { merge: true });
++}
++
++/* ===================== TOKENS ===================== */
++
++function tokensRef(uid) {
++  return doc(getDb(), 'users', uid, 'system', 'tokens');
++}
++
++export async function loadTokens(uid) {
++  const database = getDb();
++  if (!database) return 0;
++  const snap = await getDoc(tokensRef(uid));
++  return snap.exists() ? (snap.data().balance || 0) : 0;
++}
++
++export async function adjustTokens(uid, delta) {
++  const database = getDb();
++  if (!database) return 0;
++  const snap = await getDoc(tokensRef(uid));
++  const current = snap.exists() ? (snap.data().balance || 0) : 0;
++  const next = Math.max(0, current + delta);
++  await setDoc(tokensRef(uid), { balance: next, updatedAt: Date.now() }, { merge: true });
++  return next;
++}
++
++export async function logTokenTransaction(uid, { type, delta, description }) {
++  const database = getDb();
++  if (!database) return;
++  const col = collection(getDb(), 'users', uid, 'tokenHistory');
++  await setDoc(doc(col), { type, delta, description, ts: Date.now() });
++}
++
++export async function saveCustomAchievement(uid, ach) {
++  const database = getDb();
++  if (!database) return;
++  await setDoc(doc(getDb(), 'users', uid, 'customAch', ach.id), { ...ach, createdAt: Date.now() }, { merge: true });
++}
++
++export async function loadCustomAchievements(uid) {
++  const database = getDb();
++  if (!database) return [];
++  const snap = await getDocs(collection(getDb(), 'users', uid, 'customAch'));
++  return snap.docs.map((d) => d.data());
++}
++
++export async function deleteCustomAchievement(uid, achId) {
++  const database = getDb();
++  if (!database) return;
++  await deleteDoc(doc(getDb(), 'users', uid, 'customAch', achId));
++}
+diff --git a/js/services/storage.js b/js/services/storage.js
+new file mode 100644
+index 0000000..18eeafb
+--- /dev/null
++++ b/js/services/storage.js
+@@ -0,0 +1,62 @@
++import { getApp } from 'https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js';
++import {
++  getStorage,
++  ref,
++  uploadBytes,
++  getDownloadURL,
++  deleteObject,
++} from 'https://www.gstatic.com/firebasejs/11.6.0/firebase-storage.js';
++import { getAuthInstance } from './auth.js';
++import { isFirebaseConfigured } from '../firebase-config.js';
++import { dataUrlToBlob, sanitizePathSegment } from '../utils.js';
++
++let storage = null;
++
++function getStorageInstance() {
++  if (!isFirebaseConfigured()) return null;
++  if (!storage) {
++    const auth = getAuthInstance();
++    if (!auth) return null;
++    storage = getStorage(getApp());
++  }
++  return storage;
++}
++
++async function uploadDataUrl(storagePath, dataUrl) {
++  const instance = getStorageInstance();
++  if (!instance) throw new Error('Firebase Storage no está configurado');
++  const blob = await dataUrlToBlob(dataUrl);
++  const storageRef = ref(instance, storagePath);
++  await uploadBytes(storageRef, blob, { contentType: 'image/jpeg' });
++  const url = await getDownloadURL(storageRef);
++  return { url, path: storagePath };
++}
++
++export async function uploadProofPhoto(uid, baseId, index, dataUrl) {
++  const path = `users/${uid}/proofs/${sanitizePathSegment(baseId)}/${index}_${Date.now()}.jpg`;
++  return uploadDataUrl(path, dataUrl);
++}
++
++export async function uploadArtworkPhoto(uid, tierId, dataUrl) {
++  const path = `users/${uid}/artwork/${sanitizePathSegment(tierId)}.jpg`;
++  return uploadDataUrl(path, dataUrl);
++}
++
++export async function uploadVisitPhoto(uid, kind, name, dataUrl) {
++  const path = `users/${uid}/visits/${kind}/${sanitizePathSegment(name)}.jpg`;
++  return uploadDataUrl(path, dataUrl);
++}
++
++export async function deleteStorageFile(path) {
++  const instance = getStorageInstance();
++  if (!instance || !path) return;
++  try {
++    await deleteObject(ref(instance, path));
++  } catch {
++    /* archivo ya eliminado */
++  }
++}
++
++export async function deleteStorageFiles(paths) {
++  await Promise.all((paths || []).map((p) => deleteStorageFile(p)));
++}
+diff --git a/js/utils.js b/js/utils.js
+new file mode 100644
+index 0000000..c57e41a
+--- /dev/null
++++ b/js/utils.js
+@@ -0,0 +1,126 @@
++/**
++ * Genera un fondo SVG único y determinístico para cada logro,
++ * basado en su id. Devuelve un data-URL listo para usar como background-image.
++ */
++export function achBg(id, emoji) {
++  let h = 0;
++  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0;
++  const hue = h % 360;
++  const hue2 = (hue + 40 + (h >> 8) % 80) % 360;
++  const shapes = [];
++  const rng = (seed) => ((seed * 1664525 + 1013904223) >>> 0) / 4294967296;
++  for (let i = 0; i < 6; i++) {
++    const s = rng(h + i * 7);
++    const x = Math.round(s * 120);
++    const y = Math.round(rng(h + i * 13) * 120);
++    const r = 18 + Math.round(rng(h + i * 19) * 28);
++    const op = (0.06 + rng(h + i * 3) * 0.10).toFixed(2);
++    shapes.push(`<circle cx="${x}" cy="${y}" r="${r}" fill="white" opacity="${op}"/>`);
++  }
++  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120">
++    <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
++      <stop offset="0%" stop-color="hsl(${hue},65%,52%)"/>
++      <stop offset="100%" stop-color="hsl(${hue2},70%,40%)"/>
++    </linearGradient></defs>
++    <rect width="120" height="120" fill="url(#g)"/>
++    ${shapes.join('')}
++    <text x="60" y="72" text-anchor="middle" font-size="46" font-family="system-ui">${emoji}</text>
++  </svg>`;
++  return 'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(svg)));
++}
++
++export function norm(s) {
++  return (s || '')
++    .toLowerCase()
++    .normalize('NFD')
++    .replace(/[\u0300-\u036f]/g, '')
++    .replace(/provincia de |ciudad de /g, '')
++    .trim();
++}
++
++export function matchProvincia(stateStr, provincias) {
++  const s = norm(stateStr);
++  let best = null;
++  let len = 0;
++  for (const p of provincias) {
++    const key = norm(p === 'CABA' ? 'ciudad autonoma de buenos aires' : p);
++    if (s.includes(key) && key.length > len) {
++      best = p;
++      len = key.length;
++    }
++  }
++  if (!best && /autonoma|caba|capital federal/.test(s)) best = 'CABA';
++  return best;
++}
++
++export function today() {
++  return new Date().toISOString().slice(0, 10);
++}
++
++export function sanitizePathSegment(s) {
++  return String(s).replace(/[/\\#?]/g, '_').slice(0, 120);
++}
++
++export function resize(file, max, q) {
++  return new Promise((res, rej) => {
++    const fr = new FileReader();
++    fr.onload = () => {
++      const img = new Image();
++      img.onload = () => {
++        let w = img.width;
++        let h = img.height;
++        if (w > h && w > max) {
++          h = (h * max) / w;
++          w = max;
++        } else if (h >= w && h > max) {
++          w = (w * max) / h;
++          h = max;
++        }
++        const cv = document.createElement('canvas');
++        cv.width = w;
++        cv.height = h;
++        cv.getContext('2d').drawImage(img, 0, 0, w, h);
++        res(cv.toDataURL('image/jpeg', q));
++      };
++      img.onerror = rej;
++      img.src = fr.result;
++    };
++    fr.onerror = rej;
++    fr.readAsDataURL(file);
++  });
++}
++
++export async function dataUrlToBlob(dataUrl) {
++  const res = await fetch(dataUrl);
++  return res.blob();
++}
++
++export function defaultMeta() {
++  return {
++    counts: {},
++    hasArt: {},
++    vcredits: {},
++    vclaim: {},
++    places: { prov: [], pais: [] },
++    place: null,
++    reto: null,
++    visits: { prov: {}, pais: {} },
++    localPack: null,
++    country: '',
++    spotify: null,
++  };
++}
++
++export function normalizeMeta(raw) {
++  const META = { ...defaultMeta(), ...(raw || {}) };
++  META.counts = META.counts || {};
++  META.hasArt = META.hasArt || {};
++  META.vcredits = META.vcredits || {};
++  META.vclaim = META.vclaim || {};
++  META.places = META.places || { prov: [], pais: [] };
++  META.visits = META.visits || { prov: {}, pais: {} };
++  META.visits.prov = META.visits.prov || {};
++  META.visits.pais = META.visits.pais || {};
++  META.country = META.country || (META.place && META.place.pais) || '';
++  return META;
++}
+-- 
+2.43.0
+
+
+From 9ffc106f750e08edaaef38e353450b858cc685ef Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 28 Jun 2026 00:10:46 +0000
+Subject: [PATCH 2/2] fix: disable autocomplete on login fields to prevent
+ browser from clearing email on focus change
+
+---
+ index.html | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/index.html b/index.html
+index c56597c..de9a9df 100644
+--- a/index.html
++++ b/index.html
+@@ -27,15 +27,15 @@
+       <div id="form">
+         <label class="fld" id="label-name">
+           Nombre de jugador
+-          <input id="displayName" autocomplete="name" placeholder="cómo te verán en el álbum">
++          <input id="displayName" autocomplete="off" placeholder="cómo te verán en el álbum">
+         </label>
+         <label class="fld">
+           Email
+-          <input id="email" type="email" autocomplete="email" placeholder="tu@email.com">
++          <input id="email" type="email" autocomplete="off" placeholder="tu@email.com">
+         </label>
+         <label class="fld">
+           Contraseña
+-          <input id="password" type="password" autocomplete="current-password" placeholder="••••••••">
++          <input id="password" type="password" autocomplete="off" placeholder="••••••••">
+         </label>
+         <button class="btn-primary" id="submit" type="button">Entrar</button>
+         <div class="msg" id="amsg"></div>
+-- 
+2.43.0
 
-* {
-  box-sizing: border-box;
-}
-
-html,
-body {
-  margin: 0;
-  padding: 0;
-}
-
-body {
-  font-family: 'Inter', system-ui, sans-serif;
-  color: var(--ink);
-  background:
-    radial-gradient(1200px 600px at 80% -10%, #2b2350 0%, transparent 60%),
-    radial-gradient(900px 500px at -10% 110%, #3a1d3f 0%, transparent 55%),
-    var(--ink);
-  min-height: 100vh;
-}
-
-h1,
-h2,
-h3,
-.fred {
-  font-family: 'Fredoka', system-ui, sans-serif;
-}
-
-button {
-  font-family: inherit;
-  cursor: pointer;
-}
-
-.hidden {
-  display: none !important;
-}
-
-#auth {
-  min-height: 100vh;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
-}
-
-.card {
-  width: 100%;
-  max-width: 420px;
-  background: var(--paper);
-  border-radius: 22px;
-  padding: 30px 26px;
-  box-shadow: 0 24px 60px var(--shadow);
-  border: 2px solid #fff3;
-  position: relative;
-  overflow: hidden;
-}
-
-.card::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  mix-blend-mode: overlay;
-  background: linear-gradient(
-    120deg,
-    transparent 30%,
-    rgba(255, 210, 77, 0.18),
-    rgba(255, 94, 156, 0.18),
-    rgba(70, 214, 255, 0.18),
-    transparent 70%
-  );
-}
-
-.brand {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 6px;
-}
-
-.brand .logo {
-  width: 46px;
-  height: 46px;
-  border-radius: 14px;
-  display: grid;
-  place-items: center;
-  font-size: 26px;
-  background: conic-gradient(from 210deg, var(--magenta), var(--gold), var(--cyan), var(--magenta));
-  box-shadow: 0 6px 16px rgba(255, 94, 156, 0.4);
-}
-
-.brand h1 {
-  margin: 0;
-  font-size: 26px;
-  line-height: 1;
-  font-weight: 700;
-}
-
-.brand p {
-  margin: 2px 0 0;
-  font-size: 12.5px;
-  color: var(--muted);
-  font-weight: 500;
-}
-
-.tabs {
-  display: flex;
-  gap: 6px;
-  background: var(--paper2);
-  border-radius: 12px;
-  padding: 5px;
-  margin: 20px 0 16px;
-}
-
-.tabs button {
-  flex: 1;
-  border: 0;
-  background: transparent;
-  padding: 9px;
-  border-radius: 8px;
-  font-weight: 600;
-  font-size: 14px;
-  color: var(--muted);
-}
-
-.tabs button.on {
-  background: var(--ink);
-  color: var(--paper);
-}
-
-label.fld {
-  display: block;
-  margin: 12px 0;
-  font-size: 13px;
-  font-weight: 600;
-  color: #5b5470;
-}
-
-label.fld input {
-  display: block;
-  width: 100%;
-  margin-top: 6px;
-  padding: 12px 14px;
-  border: 1.5px solid var(--line);
-  border-radius: 11px;
-  font-size: 15px;
-  background: #fff;
-  color: var(--ink);
-}
-
-label.fld input:focus {
-  outline: none;
-  border-color: var(--coral);
-  box-shadow: 0 0 0 3px rgba(255, 91, 58, 0.18);
-}
-
-.btn-primary {
-  width: 100%;
-  margin-top: 8px;
-  padding: 13px;
-  border: 0;
-  border-radius: 12px;
-  font-weight: 700;
-  font-size: 15.5px;
-  color: #fff;
-  background: linear-gradient(135deg, var(--coral), var(--magenta));
-  box-shadow: 0 8px 20px rgba(255, 91, 58, 0.35);
-}
-
-.btn-primary:active {
-  transform: translateY(1px);
-}
-
-.msg {
-  font-size: 13px;
-  margin-top: 12px;
-  min-height: 18px;
-  font-weight: 600;
-}
-
-.msg.err {
-  color: var(--coral);
-}
-
-.msg.ok {
-  color: var(--leaf);
-}
-
-.note {
-  font-size: 11.5px;
-  color: var(--muted);
-  margin-top: 14px;
-  line-height: 1.5;
-}
-
-#main {
-  max-width: 1080px;
-  margin: 0 auto;
-  padding: 18px 16px 80px;
-}
-
-.top {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  flex-wrap: wrap;
-  background: var(--paper);
-  border-radius: 18px;
-  padding: 14px 18px;
-  box-shadow: 0 12px 30px var(--shadow);
-  margin-bottom: 18px;
-}
-
-.top .logo {
-  width: 40px;
-  height: 40px;
-  border-radius: 12px;
-  display: grid;
-  place-items: center;
-  font-size: 22px;
-  background: conic-gradient(from 210deg, var(--magenta), var(--gold), var(--cyan), var(--magenta));
-}
-
-.top .who {
-  display: flex;
-  flex-direction: column;
-  line-height: 1.1;
-}
-
-.top .who b {
-  font-family: 'Fredoka';
-  font-size: 17px;
-}
-
-.top .who span {
-  font-size: 12px;
-  color: var(--muted);
-  font-weight: 600;
-}
-
-.top .grow {
-  flex: 1;
-}
-
-.lvl {
-  display: flex;
-  flex-direction: column;
-  min-width: 180px;
-  gap: 5px;
-}
-
-.lvl .row {
-  display: flex;
-  justify-content: space-between;
-  font-size: 12px;
-  font-weight: 700;
-  color: #5b5470;
-}
-
-.bar {
-  height: 9px;
-  background: var(--paper2);
-  border-radius: 99px;
-  overflow: hidden;
-}
-
-.bar i {
-  display: block;
-  height: 100%;
-  width: 0;
-  border-radius: 99px;
-  background: linear-gradient(90deg, var(--cyan), var(--magenta), var(--gold));
-  transition: width 0.5s;
-}
-
-.icon-btn {
-  border: 1.5px solid var(--line);
-  background: #fff;
-  border-radius: 11px;
-  padding: 9px 13px;
-  font-weight: 600;
-  font-size: 13.5px;
-  color: var(--ink);
-  display: flex;
-  align-items: center;
-  gap: 7px;
-}
-
-.icon-btn.ai {
-  background: var(--ink);
-  color: var(--paper);
-  border-color: var(--ink);
-}
-
-.catnav {
-  display: flex;
-  gap: 8px;
-  overflow-x: auto;
-  padding: 4px 2px 10px;
-  margin-bottom: 10px;
-  scrollbar-width: thin;
-}
-
-.catnav button {
-  white-space: nowrap;
-  border: 1.5px solid #ffffff22;
-  background: #ffffff14;
-  color: var(--paper);
-  padding: 8px 14px;
-  border-radius: 99px;
-  font-weight: 600;
-  font-size: 13.5px;
-  backdrop-filter: blur(4px);
-}
-
-.catnav button .e {
-  margin-right: 5px;
-}
-
-.catnav button.on {
-  background: var(--paper);
-  color: var(--ink);
-  border-color: var(--paper);
-}
-
-.catnav button .pill {
-  margin-left: 7px;
-  font-size: 11px;
-  background: #0003;
-  border-radius: 99px;
-  padding: 1px 7px;
-}
-
-.catnav button.on .pill {
-  background: #0001;
-}
-
-.cathead {
-  color: var(--paper);
-  margin: 6px 4px 14px;
-}
-
-.cathead h2 {
-  margin: 0;
-  font-size: 23px;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.cathead p {
-  margin: 4px 0 0;
-  color: #c9c2dd;
-  font-size: 13.5px;
-}
-
-.group {
-  margin: 0 0 18px;
-}
-
-.grouphead {
-  color: #e8e2f5;
-  font-family: 'Fredoka';
-  font-size: 15px;
-  font-weight: 600;
-  margin: 0 4px 9px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  opacity: 0.95;
-}
-
-.grouphead .ge {
-  font-size: 18px;
-}
-
-.grouphead .gline {
-  flex: 1;
-  height: 1px;
-  background: #ffffff1f;
-}
-
-.grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: 12px;
-}
-
-.slot {
-  position: relative;
-  border-radius: 18px;
-  padding: 15px 13px 13px;
-  min-height: 184px;
-  display: flex;
-  flex-direction: column;
-  background: var(--paper);
-  border: 2px dashed var(--line);
-  transition: transform 0.15s, box-shadow 0.2s;
-  cursor: pointer;
-  overflow: hidden;
-}
-
-.slot:hover {
-  transform: translateY(-3px);
-  box-shadow: 0 14px 26px var(--shadow);
-}
-
-.slot .tier {
-  position: absolute;
-  top: 10px;
-  left: 11px;
-  font-size: 10px;
-  font-weight: 800;
-  font-family: 'Fredoka';
-  color: #fff;
-  padding: 2px 8px;
-  border-radius: 99px;
-}
-
-.t0 {
-  background: var(--bronze);
-}
-
-.t1 {
-  background: var(--silver);
-  color: #3a3550;
-}
-
-.t2 {
-  background: var(--au);
-  color: #5a3d00;
-}
-
-.t3 {
-  background: var(--plat);
-  color: #0c4a40;
-}
-
-.t4 {
-  background: var(--legend);
-}
-
-.slot .face {
-  flex: 1;
-  display: grid;
-  place-items: center;
-  font-size: 48px;
-  filter: grayscale(1);
-  opacity: 0.4;
-  margin-top: 14px;
-  background-image: var(--art);
-  background-size: cover;
-  background-position: center;
-}
-
-.slot.has-art .face {
-  font-size: 0;
-  filter: grayscale(1);
-  opacity: 0.5;
-}
-
-.slot .nm {
-  font-family: 'Fredoka';
-  font-weight: 600;
-  font-size: 14.5px;
-  margin-top: 7px;
-  line-height: 1.15;
-}
-
-.slot .ds {
-  font-size: 11px;
-  color: var(--muted);
-  margin-top: 2px;
-  line-height: 1.3;
-  min-height: 28px;
-}
-
-.slot .prog {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  margin-top: 8px;
-}
-
-.slot .prog .mini {
-  flex: 1;
-  height: 7px;
-  background: var(--paper2);
-  border-radius: 99px;
-  overflow: hidden;
-}
-
-.slot .prog .mini i {
-  display: block;
-  height: 100%;
-  background: var(--coral);
-  width: 0;
-}
-
-.slot .prog .cnt {
-  font-size: 11px;
-  font-weight: 700;
-  color: #5b5470;
-  white-space: nowrap;
-}
-
-.slot .lock {
-  position: absolute;
-  top: 11px;
-  right: 12px;
-  font-size: 14px;
-  opacity: 0.5;
-}
-
-.slot.done {
-  border-style: solid;
-  border-color: transparent;
-  background:
-    linear-gradient(var(--paper), var(--paper)) padding-box,
-    conic-gradient(from var(--a, 0deg), var(--magenta), var(--gold), var(--cyan), var(--leaf), var(--magenta)) border-box;
-}
-
-.slot.done::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  mix-blend-mode: color-dodge;
-  opacity: 0.5;
-  background: linear-gradient(115deg, transparent 35%, rgba(255, 255, 255, 0.55) 48%, transparent 60%);
-  background-size: 250% 250%;
-  transition: background-position 0.6s;
-}
-
-.slot.done:hover::after {
-  background-position: 100% 0;
-}
-
-.slot.done .face {
-  filter: none;
-  opacity: 1;
-}
-
-.slot.done .prog .mini i {
-  background: var(--leaf);
-  width: 100% !important;
-}
-
-.slot.done .lock {
-  opacity: 1;
-}
-
-.overlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(12, 9, 26, 0.66);
-  backdrop-filter: blur(3px);
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  z-index: 40;
-}
-
-@media (min-width: 640px) {
-  .overlay {
-    align-items: center;
-    padding: 24px;
-  }
-}
-
-.modal {
-  background: var(--paper);
-  width: 100%;
-  max-width: 520px;
-  border-radius: 22px 22px 0 0;
-  max-height: 92vh;
-  overflow: auto;
-  box-shadow: 0 -10px 50px var(--shadow);
-}
-
-@media (min-width: 640px) {
-  .modal {
-    border-radius: 22px;
-  }
-}
-
-.mhead {
-  padding: 20px 22px 14px;
-  position: sticky;
-  top: 0;
-  background: var(--paper);
-  z-index: 2;
-  border-bottom: 1px solid var(--paper2);
-}
-
-.mhead .x {
-  position: absolute;
-  top: 16px;
-  right: 18px;
-  border: 0;
-  background: var(--paper2);
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
-  font-size: 17px;
-  color: #5b5470;
-}
-
-.mhead .e {
-  font-size: 34px;
-}
-
-.mhead h3 {
-  margin: 6px 0 2px;
-  font-size: 21px;
-}
-
-.mhead p {
-  margin: 0;
-  color: var(--muted);
-  font-size: 13.5px;
-}
-
-.mbody {
-  padding: 16px 22px 26px;
-}
-
-.seg {
-  font-size: 12px;
-  font-weight: 800;
-  letter-spacing: 0.04em;
-  color: #5b5470;
-  text-transform: uppercase;
-  margin: 18px 0 9px;
-}
-
-.seg:first-child {
-  margin-top: 4px;
-}
-
-.ladder {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.rung {
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  padding: 10px 12px;
-  border-radius: 13px;
-  border: 1.5px solid var(--line);
-  background: #fff;
-}
-
-.rung.got {
-  border-color: transparent;
-  background:
-    linear-gradient(#fff, #fff) padding-box,
-    conic-gradient(from 30deg, var(--magenta), var(--gold), var(--cyan), var(--leaf)) border-box;
-}
-
-.rung.next {
-  border-color: var(--coral);
-  box-shadow: 0 0 0 3px rgba(255, 91, 58, 0.14);
-}
-
-.rung .medal {
-  width: 34px;
-  height: 34px;
-  border-radius: 10px;
-  display: grid;
-  place-items: center;
-  font-size: 17px;
-  font-weight: 800;
-  color: #fff;
-  font-family: 'Fredoka';
-}
-
-.rung .info {
-  flex: 1;
-}
-
-.rung .info b {
-  font-family: 'Fredoka';
-  font-size: 14.5px;
-}
-
-.rung .info span {
-  display: block;
-  font-size: 11.5px;
-  color: var(--muted);
-}
-
-.rung .st {
-  font-size: 12px;
-  font-weight: 800;
-  white-space: nowrap;
-}
-
-.rung.got .st {
-  color: var(--leaf);
-}
-
-.rung.next .st {
-  color: var(--coral);
-}
-
-.rung .st {
-  color: var(--muted);
-}
-
-.proofs {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
-  gap: 9px;
-}
-
-.proofs .ph {
-  aspect-ratio: 1;
-  border-radius: 12px;
-  background-size: cover;
-  background-position: center;
-  position: relative;
-  border: 1.5px solid var(--line);
-}
-
-.proofs .ph .rm {
-  position: absolute;
-  top: 3px;
-  right: 3px;
-  background: #000a;
-  color: #fff;
-  border: 0;
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  font-size: 12px;
-  line-height: 1;
-}
-
-.proofs .add {
-  aspect-ratio: 1;
-  border: 2px dashed var(--line);
-  border-radius: 12px;
-  background: #fff;
-  color: var(--muted);
-  display: grid;
-  place-items: center;
-  font-size: 24px;
-  font-weight: 300;
-}
-
-.artbox {
-  display: flex;
-  gap: 12px;
-  align-items: center;
-}
-
-.artbox .pv {
-  width: 74px;
-  height: 74px;
-  border-radius: 14px;
-  border: 1.5px solid var(--line);
-  background: #fff center/cover;
-  display: grid;
-  place-items: center;
-  font-size: 30px;
-}
-
-.artbox .txt {
-  flex: 1;
-  font-size: 12.5px;
-  color: var(--muted);
-  line-height: 1.45;
-}
-
-.ai-verify {
-  margin-top: 12px;
-  width: 100%;
-  padding: 11px;
-  border: 1.5px solid var(--line);
-  background: #fff;
-  border-radius: 12px;
-  font-weight: 600;
-  font-size: 13.5px;
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  justify-content: center;
-}
-
-.ai-verdict {
-  margin-top: 10px;
-  font-size: 13px;
-  line-height: 1.5;
-  background: #fff;
-  border: 1.5px solid var(--line);
-  border-radius: 12px;
-  padding: 11px 13px;
-}
-
-.drawer {
-  position: fixed;
-  top: 0;
-  right: 0;
-  height: 100%;
-  width: min(400px, 100%);
-  background: var(--ink2);
-  z-index: 50;
-  transform: translateX(105%);
-  transition: transform 0.28s;
-  display: flex;
-  flex-direction: column;
-  box-shadow: -14px 0 40px #000a;
-}
-
-.drawer.open {
-  transform: none;
-}
-
-.dhead {
-  padding: 18px 18px 14px;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  color: var(--paper);
-  border-bottom: 1px solid #ffffff14;
-}
-
-.dhead .logo {
-  width: 38px;
-  height: 38px;
-  border-radius: 11px;
-  display: grid;
-  place-items: center;
-  font-size: 20px;
-  background: conic-gradient(from 210deg, var(--magenta), var(--gold), var(--cyan), var(--magenta));
-}
-
-.dhead b {
-  font-family: 'Fredoka';
-  font-size: 16px;
-  display: block;
-}
-
-.dhead span {
-  font-size: 11.5px;
-  color: #bcb4d4;
-}
-
-.dhead .x {
-  margin-left: auto;
-  background: #ffffff18;
-  border: 0;
-  color: #fff;
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  font-size: 16px;
-}
-
-.chat {
-  flex: 1;
-  overflow: auto;
-  padding: 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 11px;
-}
-
-.bub {
-  max-width: 86%;
-  padding: 11px 14px;
-  border-radius: 16px;
-  font-size: 13.8px;
-  line-height: 1.5;
-  white-space: pre-wrap;
-}
-
-.bub.ai {
-  align-self: flex-start;
-  background: var(--paper);
-  color: var(--ink);
-  border-bottom-left-radius: 5px;
-}
-
-.bub.me {
-  align-self: flex-end;
-  background: linear-gradient(135deg, var(--coral), var(--magenta));
-  color: #fff;
-  border-bottom-right-radius: 5px;
-}
-
-.quick {
-  display: flex;
-  gap: 7px;
-  flex-wrap: wrap;
-  padding: 0 16px 10px;
-}
-
-.quick button {
-  font-size: 12px;
-  background: #ffffff14;
-  border: 1px solid #ffffff22;
-  color: var(--paper);
-  padding: 7px 11px;
-  border-radius: 99px;
-  font-weight: 600;
-}
-
-.dinput {
-  padding: 12px 14px;
-  border-top: 1px solid #ffffff14;
-  display: flex;
-  gap: 8px;
-}
-
-.dinput input {
-  flex: 1;
-  background: #ffffff12;
-  border: 1.5px solid #ffffff22;
-  border-radius: 12px;
-  padding: 11px 13px;
-  color: #fff;
-  font-size: 14px;
-}
-
-.dinput input:focus {
-  outline: none;
-  border-color: var(--magenta);
-}
-
-.dinput button {
-  border: 0;
-  border-radius: 12px;
-  padding: 0 16px;
-  font-weight: 700;
-  color: #fff;
-  background: linear-gradient(135deg, var(--coral), var(--magenta));
-}
-
-.toast {
-  position: fixed;
-  left: 50%;
-  bottom: 26px;
-  transform: translateX(-50%) translateY(40px);
-  background: var(--ink);
-  color: #fff;
-  padding: 13px 20px;
-  border-radius: 14px;
-  font-weight: 600;
-  font-size: 14px;
-  box-shadow: 0 14px 30px #000a;
-  opacity: 0;
-  transition: 0.3s;
-  z-index: 60;
-  display: flex;
-  gap: 9px;
-  align-items: center;
-  max-width: 90vw;
-}
-
-.toast.show {
-  opacity: 1;
-  transform: translateX(-50%);
-}
-
-.banner {
-  background: #ffd24d22;
-  border: 1px solid #ffd24d55;
-  color: #ffe7a0;
-  font-size: 12.5px;
-  padding: 9px 14px;
-  border-radius: 12px;
-  margin-bottom: 14px;
-  text-align: center;
-}
-
-.banner.warn {
-  background: #ff5b3a22;
-  border-color: #ff5b3a55;
-  color: #ffc9be;
-}
